@@ -10,12 +10,10 @@ Status: `[x]` fixed, `[ ]` open. Severity: C critical, H high, M medium, L low.
 
 - [x] Apply the migration (revision `c41d7a9e2b10`, the two uniqueness
   constraints on `episodes`). Applied to the Supabase database on 2026-12-01.
-- [ ] Rotate the Postgres password. It cannot be done in SQL on this project
-  (`ALTER ROLE` is refused): use the Supabase dashboard, Project Settings >
-  Database > Reset database password. Then put the new password in
-  `BACKEND_URL` in `.env`, in the same URL in `ui/.env.local`, and in the Fly
-  secret (`fly secrets set BACKEND_URL=... -a rag-podcast`). The old password
-  is in the local `logs/database.log` (514 lines); delete that file afterwards.
+- [x] Rotate the Postgres password. Done on 2026-12-01 from the Supabase
+  dashboard (SQL `ALTER ROLE` is refused on this project; the project belongs
+  to the `salamientark` organisation). `.env`, `ui/.env.local` and the Fly
+  secret `BACKEND_URL` hold the new one; the old one is rejected.
 - [ ] Check in the GitHub settings that `FLY_API_TOKEN` is still set: the deploy
   job now starts from the CI workflow, not from the push.
 
