@@ -27,8 +27,11 @@ This module is a dependency for pipeline stages that need to write transcripts a
 - Uses temporary files in `proc/` directory for uploads
 - Returns object URLs instead of paths: `{BUCKET_ENDPOINT}/{BUCKET_NAME}/{key}`.
   These identify an object for this client; they are not guaranteed to be public HTTP links.
-- `object_url(key)` builds that URL, `key_from_url(url)` reverses it (also accepts the legacy
-  virtual-hosted form `https://{bucket}.{host}/{key}`), `object_exists(key)` checks a full key
+- `object_url(key)` builds that URL, `key_from_url(url)` reverses it, `object_exists(key)` checks a full key
+- `key_from_url` also accepts the legacy virtual-hosted form `https://{bucket}.{host}/{key}` on
+  **any host**: URLs stored before a provider change still resolve, provided the keys were kept.
+  `{bucket}` is `BUCKET_NAME` or one of `BUCKET_LEGACY_NAMES` (comma-separated, optional): set it
+  when the bucket was renamed with the provider. The object is always read from `BUCKET_NAME`.
 - Workspace is currently static `transcripts/` (episode_id ignored)
 
 ## Core Methods

@@ -14,7 +14,10 @@ KEY = "Le rendez-vous Tech/transcripts/episode_672/formatted_episode_672.txt"
 
 
 def make_storage(
-    monkeypatch: pytest.MonkeyPatch, endpoint: str, region: str | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    region: str | None = None,
+    legacy_names: str | None = None,
 ) -> CloudStorage:
     """Build a CloudStorage from a fake environment, bypassing any local .env."""
     monkeypatch.setattr(cloud, "load_dotenv", lambda: False)
@@ -22,6 +25,10 @@ def make_storage(
     monkeypatch.setenv("BUCKET_KEY_ID", "test-key-id")
     monkeypatch.setenv("BUCKET_ACCESS_KEY", "test-access-key")
     monkeypatch.setenv("BUCKET_NAME", "podcasts")
+    if legacy_names is None:
+        monkeypatch.delenv("BUCKET_LEGACY_NAMES", raising=False)
+    else:
+        monkeypatch.setenv("BUCKET_LEGACY_NAMES", legacy_names)
     if region is None:
         monkeypatch.delenv("BUCKET_REGION", raising=False)
     else:
@@ -46,6 +53,41 @@ def test_key_from_legacy_virtual_hosted_url(monkeypatch) -> None:
     storage = make_storage(monkeypatch, SPACES_ENDPOINT)
     url = f"https://podcasts.ams3.digitaloceanspaces.com/{KEY}"
     assert storage.key_from_url(url) == KEY
+
+
+def test_key_from_url_of_the_previous_provider(monkeypatch) -> None:
+    """URLs stored before a provider change still give their key."""
+    storage = make_storage(monkeypatch, SUPABASE_ENDPOINT)
+    url = f"https://podcasts.ams3.digitaloceanspaces.com/{KEY}"
+    assert storage.key_from_url(url) == KEY
+
+
+def test_key_from_legacy_url_built_with_a_trailing_slash(monkeypatch) -> None:
+    """An endpoint once set with a trailing slash left `//` before the key."""
+    storage = make_storage(monkeypatch, SPACES_ENDPOINT)
+    url = f"https://podcasts.ams3.digitaloceanspaces.com//{KEY}"
+    assert storage.key_from_url(url) == KEY
+
+
+def test_key_from_url_of_a_bucket_renamed_with_the_provider(monkeypatch) -> None:
+    """BUCKET_LEGACY_NAMES lists the names the bucket had on former providers."""
+    storage = make_storage(
+        monkeypatch, SUPABASE_ENDPOINT, legacy_names=" old-one , not-patrick "
+    )
+    url = f"https://not-patrick.ams3.digitaloceanspaces.com/{KEY}"
+    assert storage.key_from_url(url) == KEY
+
+
+def test_key_from_url_rejects_a_former_bucket_name_not_listed(monkeypatch) -> None:
+    storage = make_storage(monkeypatch, SUPABASE_ENDPOINT)
+    with pytest.raises(ValueError, match="podcasts"):
+        storage.key_from_url(f"https://not-patrick.ams3.digitaloceanspaces.com/{KEY}")
+
+
+def test_key_from_url_rejects_other_bucket_on_another_host(monkeypatch) -> None:
+    storage = make_storage(monkeypatch, SUPABASE_ENDPOINT)
+    with pytest.raises(ValueError, match="podcasts"):
+        storage.key_from_url(f"https://other.ams3.digitaloceanspaces.com/{KEY}")
 
 
 def test_key_from_url_rejects_other_bucket(monkeypatch) -> None:

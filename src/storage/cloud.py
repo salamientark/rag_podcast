@@ -1,6 +1,5 @@
 import os
 from typing import Optional
-from urllib.parse import urlparse
 from logging import getLogger
 from dotenv import load_dotenv
 from functools import lru_cache
@@ -11,6 +10,8 @@ from botocore.exceptions import ClientError
 from .base import BaseStorage
 
 logger = getLogger(__name__)
+
+URL_SCHEMES = ("https://", "http://")
 
 # Kept for existing DigitalOcean Spaces setups; override with BUCKET_REGION.
 DEFAULT_BUCKET_REGION = "ams3"
@@ -44,6 +45,13 @@ class CloudStorage(BaseStorage):
 
             # Store bucket name
             self.bucket_name = bucket_name
+            # Names the bucket had on former providers: URLs stored then are
+            # still read, their key looked up in the configured bucket.
+            self.legacy_bucket_names = tuple(
+                name.strip()
+                for name in os.getenv("BUCKET_LEGACY_NAMES", "").split(",")
+                if name.strip()
+            )
             self.endpoint = origin_endpoint.rstrip("/")
 
             # Path-style addressing works on every S3-compatible provider,
@@ -120,7 +128,12 @@ class CloudStorage(BaseStorage):
         """Extract the object key from a URL built for the configured bucket.
 
         Accepts the path-style URLs produced by `object_url` and the legacy
-        virtual-hosted form, `https://{bucket}.{endpoint host}/{key}`.
+        virtual-hosted form, `https://{bucket}.{any host}/{key}`. The host of
+        a virtual-hosted URL is not compared with the endpoint, and `{bucket}`
+        may be the configured bucket or one of `BUCKET_LEGACY_NAMES`: URLs
+        stored before a provider change keep working as long as the keys were
+        kept. Only the key is taken from the URL; the object is always read
+        from the configured bucket and endpoint.
 
         Args:
             url (str): The object URL, as stored in the database.
@@ -133,14 +146,23 @@ class CloudStorage(BaseStorage):
         """
         # Prefixes are matched on the raw string: keys are stored unencoded and
         # may contain characters ("?", "#") that URL parsing would cut off.
-        endpoint = urlparse(self.endpoint)
-        prefixes = (
-            f"{self.endpoint}/{self.bucket_name}/",
-            f"{endpoint.scheme}://{self.bucket_name}.{endpoint.netloc}/",
+        path_style = f"{self.endpoint}/{self.bucket_name}/"
+        if url.startswith(path_style) and len(url) > len(path_style):
+            return url[len(path_style) :]
+
+        bucket_names = (self.bucket_name, *self.legacy_bucket_names)
+        virtual_hosts = (
+            f"{scheme}{name}." for scheme in URL_SCHEMES for name in bucket_names
         )
-        for prefix in prefixes:
-            if url.startswith(prefix) and len(url) > len(prefix):
-                return url[len(prefix) :]
+        for virtual_host in virtual_hosts:
+            if not url.startswith(virtual_host):
+                continue
+            _host, separator, key = url[len(virtual_host) :].partition("/")
+            # An endpoint once configured with a trailing slash left "//"
+            # between the host and the key.
+            key = key.lstrip("/")
+            if separator and key:
+                return key
         raise ValueError(f"URL does not belong to bucket '{self.bucket_name}': {url}")
 
     def object_exists(self, key: str) -> bool:
