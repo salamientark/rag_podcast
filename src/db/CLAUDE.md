@@ -39,6 +39,7 @@ The module uses context managers for safe, session-per-operation database access
 - `init_database()`: Creates all tables (not migrations)
 - `update_episode_in_db()`: Updates episode by UUID (only updates non-None fields)
 - `get_podcasts()`: Returns list of unique podcast names
+- `get_episode_by_number(podcast_name, episode_number)`: One episode by its number inside a podcast
 
 **SQLite Optimizations**
 
@@ -53,7 +54,7 @@ The module uses context managers for safe, session-per-operation database access
 
 - `get_qdrant_client()`: Context manager for Qdrant connections
 - `create_collection()`: Creates collection if not exists
-- `insert_one_point()`: Inserts single vector with auto-generated UUID
+- `insert_one_point()`: Inserts single vector. Pass `point_id=episode_point_id(db_uuid, chunk_index)` (`point_ids.py`) for episode chunks so a second upload overwrites the first; a random id is used otherwise
 - `check_episode_exists_in_qdrant()`: Checks if episode is already embedded (by `episode_id`)
 - `get_episode_vectors()`: Retrieves all vectors for an episode (by `db_uuid`, supports multi-chunk)
 - `ensure_payload_indexes()`: Creates indexes for `episode_id` and `db_uuid` fields

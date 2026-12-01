@@ -178,17 +178,20 @@ def insert_one_point(
     collection_name: str,
     vector: list[float],
     payload: Dict[str, Any] = None,
+    point_id: Optional[str] = None,
 ) -> None:
     """Insert a single vector into the specified Qdrant collection.
-    id is auto-generated.
 
     Args:
         client (QdrantClient): Active Qdrant client instance
         collection_name (str): Name of the collection to insert into
         vector (list[float]): The embedding vector to insert
         payload (Dict[str, Any], optional): Additional metadata to store with the vector
+        point_id (str, optional): Id of the point. Pass `episode_point_id(...)` for
+            episode chunks so that a second upload overwrites the first. A random
+            id is used when omitted.
     """
-    vector_id = str(uuid.uuid4())
+    vector_id = point_id or str(uuid.uuid4())
     client.upsert(
         collection_name=collection_name,
         points=[

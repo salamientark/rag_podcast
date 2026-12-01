@@ -63,4 +63,10 @@ async def health_check(request: Request):
     return JSONResponse({"status": "ok"})
 
 
-from .tools import ask_podcast, get_episode_info, get_episode_summary, list_episodes  # noqa: E402,F401
+from .tools import (  # noqa: E402,F401
+    ask_podcast,
+    get_episode_info,
+    get_episode_summary,
+    list_episodes,
+    list_podcasts,
+)

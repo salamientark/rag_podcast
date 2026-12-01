@@ -24,6 +24,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from src.db import get_db_session, Episode, ProcessingStage
+from src.ingestion.episode_numbering import assign_episode_number
 from src.logger import setup_logging, log_function
 
 
@@ -203,12 +204,12 @@ def sync_to_database(
     """
     Persist a list of parsed podcast episodes to the database, optionally performing a dry run.
 
-    Processes episodes in the provided order (chronological: oldest first). When an episode with the same (podcast_id, audio_url) combination already exists, that episode is skipped. In dry-run mode, no database changes are made and a summary of actions is printed.
+    Processes episodes in the provided order (chronological: oldest first). When an episode with the same (podcast_id, audio_url) combination already exists, that episode is skipped. A new episode keeps the number the feed gives it unless that number is taken or would break date order inside the podcast; it then takes the number after the highest one, so existing numbers never change. In dry-run mode, no database changes are made and a summary of actions is printed.
 
     Parameters:
         episodes (list[dict[str, Any]]): Episode dictionaries with required keys:
             - uuid: UUID for the episode
-            - episode_id: Sequential episode number for the podcast
+            - episode_id: Preferred episode number (position in the feed)
             - title: Episode title
             - date: Publication datetime
             - audio_url: URL to the episode audio
@@ -249,44 +250,49 @@ def sync_to_database(
     stats = {"processed": 0, "added": 0, "skipped": 0, "errors": 0}
 
     with get_db_session() as session:
+        # One query for what the podcast already has, instead of one per episode.
+        existing_rows = (
+            session.query(Episode.audio_url, Episode.episode_id, Episode.published_date)
+            .filter_by(podcast_id=podcast_id)
+            .all()
+        )
+        known_urls = {row.audio_url for row in existing_rows}
+        numbered = {row.episode_id: row.published_date for row in existing_rows}
+
         for episode_data in episodes:
             try:
-                # Check if exists by podcast_id and audio_url
-                existing = (
-                    session.query(Episode)
-                    .filter_by(
-                        podcast_id=podcast_id,
-                        audio_url=episode_data["audio_url"],
-                    )
-                    .first()
-                )
-                if existing:
+                if episode_data["audio_url"] in known_urls:
                     stats["skipped"] += 1
-                else:
-                    # Create new episode with podcast_id FK
-                    episode = Episode(
-                        uuid=episode_data["uuid"],
-                        podcast_id=podcast_id,
-                        episode_id=episode_data["episode_id"],
-                        title=episode_data["title"],
-                        published_date=episode_data["date"],
-                        audio_url=episode_data["audio_url"],
-                        description=episode_data.get("description", ""),
-                        processing_stage=ProcessingStage.SYNCED,
-                    )
-                    session.add(episode)
-                    session.commit()
-                    # Get the ID that was just assigned
-                    session.refresh(episode)
-                    print(
-                        f'  ✓ Added as ID {episode.episode_id}: "{episode_data["title"][:50]}..." ({episode_data["date"].strftime("%Y-%m-%d")})'
-                    )
-                    stats["added"] += 1
-                    logger.info(
-                        f"Added episode ID {episode.episode_id}: {episode_data['title']}"
-                    )
+                    stats["processed"] += 1
+                    continue
 
+                # The feed position is only a preference: existing numbers are
+                # never reused or reordered (see episode_numbering).
+                episode_number = assign_episode_number(
+                    episode_data["episode_id"], episode_data["date"], numbered
+                )
+                episode = Episode(
+                    uuid=episode_data["uuid"],
+                    podcast_id=podcast_id,
+                    episode_id=episode_number,
+                    title=episode_data["title"],
+                    published_date=episode_data["date"],
+                    audio_url=episode_data["audio_url"],
+                    description=episode_data.get("description", ""),
+                    processing_stage=ProcessingStage.SYNCED,
+                )
+                session.add(episode)
+                session.commit()
+                known_urls.add(episode_data["audio_url"])
+                numbered[episode_number] = episode_data["date"]
+                print(
+                    f'  ✓ Added as ID {episode_number}: "{episode_data["title"][:50]}..." ({episode_data["date"].strftime("%Y-%m-%d")})'
+                )
+                stats["added"] += 1
                 stats["processed"] += 1
+                logger.info(
+                    f"Added episode ID {episode_number}: {episode_data['title']}"
+                )
 
             except Exception as e:
                 session.rollback()

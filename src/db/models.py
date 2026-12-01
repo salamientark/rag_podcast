@@ -14,6 +14,7 @@ Enums:
 
 from enum import Enum as PyEnum
 from sqlalchemy import (
+    UniqueConstraint,
     Column,
     Integer,
     Float,
@@ -149,6 +150,17 @@ class Episode(Base, TimestampMixin):
     """
 
     __tablename__ = "episodes"
+    __table_args__ = (
+        # An episode number belongs to one episode of a podcast, for good:
+        # file paths and Qdrant payloads are built from it.
+        UniqueConstraint(
+            "podcast_id", "episode_id", name="uq_episodes_podcast_episode_id"
+        ),
+        # The RSS sync recognises an episode by its audio URL.
+        UniqueConstraint(
+            "podcast_id", "audio_url", name="uq_episodes_podcast_audio_url"
+        ),
+    )
 
     # Primary metadata
     uuid = Column(String, primary_key=True)  # Primary key (was guid)

@@ -229,6 +229,7 @@ class PodcastQueryService:
         context: Optional[str] = None,
         *,
         podcast: Optional[str] = None,
+        episode_number: Optional[int] = None,
     ) -> str:
         """
         Process a single query and return formatted chunks.
@@ -240,14 +241,20 @@ class PodcastQueryService:
             question: User's question in French
             context: Optional context from external conversation management
             podcast: Optional podcast name to filter retrieval (exact match on Qdrant payload `podcast`). If omitted, searches across all podcasts.
+            episode_number: Optional episode number to restrict retrieval to one episode (Qdrant payload `episode_id`). Only meaningful with `podcast`, since numbers restart in each podcast.
 
         Returns:
             Markdown-formatted chunks with episode metadata
 
         Raises:
+            ValueError: If `episode_number` is given without `podcast`.
             Exception: If query processing fails
         """
         normalized_podcast = (podcast or "").strip() or None
+        if episode_number is not None and normalized_podcast is None:
+            raise ValueError(
+                "episode_number needs a podcast: numbers restart in each podcast"
+            )
         retriever = self.retriever
 
         try:
@@ -261,9 +268,12 @@ class PodcastQueryService:
 
             if normalized_podcast:
                 self.logger.debug(f"Applying podcast filter: {normalized_podcast}")
-                retriever_filters = MetadataFilters(
-                    filters=[MetadataFilter(key="podcast", value=normalized_podcast)]
-                )
+                filters = [MetadataFilter(key="podcast", value=normalized_podcast)]
+                if episode_number is not None:
+                    filters.append(
+                        MetadataFilter(key="episode_id", value=episode_number)
+                    )
+                retriever_filters = MetadataFilters(filters=filters)
                 retriever = VectorIndexRetriever(
                     index=self.index,
                     similarity_top_k=self.config.similarity_top_k,

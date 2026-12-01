@@ -15,6 +15,7 @@ from src.db.qdrant_client import (
     get_episode_vectors,
 )
 from src.db.models import Episode, ProcessingStage
+from src.db.point_ids import episode_point_id
 from src.chunker.token_counter import check_voyage_limits, count_tokens
 from src.chunker import chunk_long_text
 
@@ -428,6 +429,7 @@ def process_episode_embedding(
                         if hasattr(embedding, "tolist")
                         else embedding,
                         payload=chunk_payload,
+                        point_id=episode_point_id(str(episode_uuid), i),
                     )
             logger.info(f"Uploaded {len(embeddings_list)} chunk embedding(s) to Qdrant")
 
@@ -484,6 +486,7 @@ def process_episode_embedding(
                     collection_name=collection_name,
                     vector=embedding,
                     payload=chunk_payload,
+                    point_id=episode_point_id(str(episode_uuid), i),
                 )
         logger.info(
             f"Uploaded {len(embeddings_list)} chunk embedding(s) to Qdrant collection '{collection_name}'"
