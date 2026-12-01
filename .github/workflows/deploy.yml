@@ -1,17 +1,27 @@
 # See https://fly.io/docs/app-guides/continuous-deployment-with-github-actions/
 
 name: Deploy
+# Runs after the CI workflow, never straight from a push: a commit on main is
+# deployed only once its lint and tests have passed.
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
 jobs:
   deploy-fly:
     name: Deploy MCP to Fly.io
+    # CI also runs on pull requests; only a green push to main deploys.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     concurrency: deploy-fly
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The commit CI tested, not whatever main points to by now.
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: superfly/flyctl-actions/setup-flyctl@master
       # --ha=false: one Machine, not two (Free plan budget)
       - run: flyctl deploy --remote-only --ha=false
@@ -26,6 +36,8 @@ jobs:
     concurrency: deploy-vercel
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 9
