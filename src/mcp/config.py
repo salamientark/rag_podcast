@@ -38,7 +38,15 @@ auth = JWTVerifier(
 )
 
 # Exported MCP instance
-mcp = FastMCP(name="Rag Podcast Server", instructions=SERVER_PROMPT, auth=auth)
+mcp = FastMCP(
+    name="Rag Podcast Server",
+    instructions=SERVER_PROMPT,
+    auth=auth,
+    # An exception a tool lets through reaches the client as "Error calling
+    # tool ...", without its text: database and provider errors carry hosts
+    # and SQL. The details are in the server logs.
+    mask_error_details=True,
+)
 
 # Global configuration
 config = QueryConfig()

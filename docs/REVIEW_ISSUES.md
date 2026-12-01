@@ -133,8 +133,9 @@ All of these are in `src/pipeline/` or the stages it calls.
 - [ ] M7 (M) Tools run blocking database, S3 and Cohere calls on the event
   loop; one slow call freezes every client and the health check. No timeouts
   on the S3, Qdrant and Cohere clients.
-- [ ] M8 (M) `ask_podcast` re-raises errors and `mask_error_details` is not
-  set, so internal messages (hosts, bucket names) reach clients.
+- [x] M8 (M) `ask_podcast` re-raises errors and `mask_error_details` is not
+  set, so internal messages (hosts, bucket names) reach clients. Fixed:
+  `mask_error_details=True` on the server (`src/mcp/config.py`).
 - [ ] M9 (M) "Latest episodes" sorting compares episode numbers across
   podcasts and only reorders the 5 chunks already picked
   (`query/postprocessors.py:112-119`). Sort on `publication_date`.

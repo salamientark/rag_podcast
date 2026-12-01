@@ -74,6 +74,13 @@ every tool once it is synced.
 in its podcast, 1 being the oldest. It only identifies an episode together with
 its podcast, so a tool that takes a number must also take the podcast.
 
+### Error details stay on the server
+
+The server is built with `mask_error_details=True`: an exception a tool lets
+through reaches the client as `Error calling tool '<name>'`, without its text.
+Database and provider errors carry hosts and SQL. A message meant for the
+client is returned as the tool result, or raised as a `ToolError`.
+
 ### Tool naming consistency
 
 `prompts.py` describes each tool and its parameters. Keep it in step with the
