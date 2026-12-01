@@ -397,7 +397,6 @@ async def run_summarization_stage(
             return [], []
 
         storage_engine = get_cloud_storage()
-        client = storage_engine.get_client()
         failed_count = 0
         for episode in episodes:
             if episode.get("summary_path") and not force:
@@ -431,16 +430,9 @@ async def run_summarization_stage(
                     f"Generating summary for episode ID {episode_id:03d} from file {transcript_path}..."
                 )
 
-                # Read transcript from local file or cloud storage
-                local_path = Path(transcript_path)
-                if local_path.exists():
-                    # Read from local file
-                    transcript_content = local_path.read_text(encoding="utf-8")
-                else:
-                    # Read from cloud storage
-                    transcript_key = storage_engine.key_from_url(transcript_path)
-                    response = client.get_object(Bucket=bucket_name, Key=transcript_key)
-                    transcript_content = response["Body"].read().decode("utf-8")
+                # The local copy wins; a bucket URL is downloaded to the cache.
+                local_path = resolve_local_transcript(episode)
+                transcript_content = local_path.read_text(encoding="utf-8")
 
                 if not transcript_content or not transcript_content.strip():
                     logger.warning(
