@@ -12,6 +12,7 @@ import {
 import { Textarea } from './ui/textarea';
 import { deleteTrailingMessages } from '@/app/(chat)/actions';
 import type { UseChatHelpers } from '@ai-sdk/react';
+import { toast } from './toast';
 
 export type MessageEditorProps = {
   message: Message;
@@ -77,9 +78,20 @@ export function MessageEditor({
           onClick={async () => {
             setIsSubmitting(true);
 
-            await deleteTrailingMessages({
-              id: message.id,
-            });
+            try {
+              await deleteTrailingMessages({
+                id: message.id,
+              });
+            } catch (_error) {
+              // Session expired or the message is not the user's: nothing
+              // was deleted, so the conversation is left as it is.
+              setIsSubmitting(false);
+              toast({
+                type: 'error',
+                description: 'Failed to edit the message. Please try again.',
+              });
+              return;
+            }
 
             // @ts-expect-error todo: support UIMessage in setMessages
             setMessages((messages) => {
