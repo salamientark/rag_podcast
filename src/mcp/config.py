@@ -13,22 +13,37 @@ HEALTH_PATH = "/health"
 
 logger = logging.getLogger(__name__)
 
-# JWT auth setup
-try:
-    load_dotenv()
-    public_key_path = os.getenv("JWT_PUBLIC_KEY_PATH")
-    if public_key_path is None:
+
+def load_public_key(path: str | None) -> str:
+    """
+    Read the PEM public key that verifies the JWT of incoming requests.
+
+    Args:
+        path: Location of the PEM file, usually `JWT_PUBLIC_KEY_PATH`.
+
+    Returns:
+        The content of the PEM file.
+
+    Raises:
+        ValueError: If no path is given.
+        FileNotFoundError: If there is no file at `path`.
+    """
+    if not path:
         raise ValueError("JWT_PUBLIC_KEY_PATH environment variable is not set.")
-    with open(public_key_path, "r") as f:
-        public_key = f.read()
-except FileNotFoundError:
-    logger.error(
-        f"Public key file '{public_key_path}' not found. JWT authentication will fail."
-    )
-    raise
-except Exception as e:
-    logger.error(f"Error reading public key: {e}")
-    raise
+    try:
+        with open(path, "r") as f:
+            return f.read()
+    except FileNotFoundError:
+        logger.error(
+            f"Public key file '{path}' not found. JWT authentication will fail."
+        )
+        raise
+
+
+# The server cannot exist without its auth, and the tools register on the
+# server when they are imported: the key is read here, at import.
+load_dotenv()
+public_key = load_public_key(os.getenv("JWT_PUBLIC_KEY_PATH"))
 
 auth = JWTVerifier(
     public_key=public_key,
