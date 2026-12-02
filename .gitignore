@@ -40,3 +40,14 @@ scripts/utils/
 
 # Build caches
 *.tsbuildinfo
+.coverage
+htmlcov/
+
+# Scratch files at the repository root
+/a
+/b
+/c
+/eleven_lab_test.txt
+
+# Personal Claude Code settings (the shared ones are .claude/settings.json)
+.claude/settings.local.json

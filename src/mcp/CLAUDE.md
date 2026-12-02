@@ -24,6 +24,7 @@ Entry point for running the MCP server.
 
 Core configuration and dependency injection.
 
+- **`load_public_key(path)`**: reads the JWT public key (PEM). Called at import with `JWT_PUBLIC_KEY_PATH`: the module does not import without a readable key file
 - **`mcp`**: Global FastMCP instance named "Rag Podcast Server"
 - **`config`**: Global QueryConfig instance
 - **`get_query_service()`**: Lazy-initializes singleton PodcastQueryService

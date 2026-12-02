@@ -1,0 +1,87 @@
+<!-- Generated: 2026-12-01 | Files scanned: 49 (src/**/*.py) | Token estimate: ~1100 -->
+
+# Architecture
+
+French-language podcast RAG. Python 3.13 backend (`src/`, 49 files, ~8.4k
+lines) plus a Next.js chat frontend (`ui/`). Contracts: `src/CLAUDE.md`.
+
+## Two runtimes, three stores
+
+```text
+                    ┌──────────── offline, run by hand ────────────┐
+RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) ─► Voyage (embeddings)
+                 │ writes
+                 ▼
+   Postgres (episodes, stages)   S3 bucket (transcripts, summaries, audio)   Qdrant (chunks)
+                 ▲ reads
+                 │
+            src.mcp.server  (Fly.io, SSE, JWT)  ◄──  ui/ (Next.js)  or any MCP client
+```
+
+- **Pipeline**: writes all three stores. Never deployed; runs on the
+  operator's machine. Map: `pipeline.md`.
+- **MCP server**: read-only over the same stores. Retrieval and reranking
+  only; the answer is written by the client's model.
+- **UI**: separate app with its own database. Reaches the backend only through
+  the MCP server.
+
+## Entry points
+
+| Command                         | File                            | Role                                         |
+| ------------------------------- | ------------------------------- | -------------------------------------------- |
+| `python -m src.pipeline`        | `src/pipeline/__main__.py`      | Full pipeline CLI (the normal way in)        |
+| `python -m src.mcp.server`      | `src/mcp/server.py`             | MCP server, SSE transport, port 9000         |
+| `python -m src.query`           | `src/query/__main__.py`         | Interactive chat CLI with conversation memory |
+| `python -m src.ingestion`       | `src/ingestion/__main__.py`     | RSS sync alone                               |
+| `python -m src.transcription`   | `src/transcription/__main__.py` | Transcription alone                          |
+| `python -m src.embedder`        | `src/embedder/__main__.py`      | Embedding alone                              |
+| `python -m src.evaluation.generate_dataset` | `src/evaluation/generate_dataset.py` | RAGAS test-set generation       |
+
+## Module map
+
+| Module               | Does                                                              | Depends on                         |
+| -------------------- | ----------------------------------------------------------------- | ---------------------------------- |
+| `src/model_config.py` | Model names from env vars, one getter per model                  | —                                  |
+| `src/logger/`        | `setup_logging`, `log_function` decorator                         | —                                  |
+| `src/db/`            | SQLAlchemy models, session, queries; Qdrant client and point ids  | logger                             |
+| `src/storage/`       | `BaseStorage`, `LocalStorage`, `CloudStorage` (S3), transcript path resolution | —                     |
+| `src/chunker/`       | Token counting (tiktoken), chunking (chonkie), Voyage limit check | —                                  |
+| `src/llm/`           | OpenAI clients, speaker-identification prompt                     | model_config                       |
+| `src/ingestion/`     | RSS parse and sync, episode numbering, audio download             | db, logger                         |
+| `src/transcription/` | Gemini transcription, OpenAI summary                              | db, storage, llm, model_config     |
+| `src/embedder/`      | Voyage embeddings, `.npy` cache, Qdrant upsert                    | db, chunker, transcription, model_config |
+| `src/pipeline/`      | Stage wrappers and orchestrator                                   | ingestion, transcription, embedder, storage, db |
+| `src/query/`         | `PodcastQueryService`: Qdrant retrieval, Cohere rerank, temporal sort | model_config (LlamaIndex)      |
+| `src/mcp/`           | FastMCP server, JWT auth, five tools, podcast lookup              | query, db, storage                 |
+| `src/evaluation/`    | RAGAS dataset generation                                          | db, storage, chunker, query        |
+
+Leaves of the import graph (import nothing from `src`): `chunker`, `storage`,
+`llm`, `model_config`. Start there when adding tests.
+
+## MCP server (`src/mcp/`)
+
+- `config.py` builds everything at import: reads the JWT public key
+  (`JWT_PUBLIC_KEY_PATH`), creates the `FastMCP` instance with `JWTVerifier`
+  (RS256, issuer `urn:notpatrick:client`, audience `urn:notpatrick:server`),
+  then imports the tools. `get_query_service()` builds the query service on
+  first use.
+- `GET /health` is unauthenticated (Fly and Docker health checks).
+- Tools (`src/mcp/tools/`): `list_podcasts`, `ask_podcast`, `list_episodes`,
+  `get_episode_info`, `get_episode_summary`. Every tool that takes a `podcast`
+  resolves it through `podcast_lookup.resolve_podcast`.
+
+## Query path (`ask_podcast`)
+
+```text
+question ─► VoyageEmbedding ─► Qdrant top 10 (optional filter: podcast, episode_id)
+         ─► Cohere rerank to 5 ─► temporal sort if the question asks for "derniers/récent"
+         ─► chunks formatted as Markdown ─► returned to the client
+```
+
+Settings: `src/query/config.py` (`similarity_top_k=10`, `rerank_top_n=5`,
+dimensions 1024).
+
+## Frontend (`ui/`)
+
+Next.js App Router, Tailwind, Biome, NextAuth, own Postgres. 174 tracked
+files. Vercel deploy is switched off in `deploy.yml`. Details: `ui/CLAUDE.md`.

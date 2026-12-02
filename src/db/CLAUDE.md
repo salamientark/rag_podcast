@@ -4,7 +4,7 @@
 
 This module provides dual-database support for the podcast RAG system:
 
-- **SQLite** (via SQLAlchemy): Stores episode metadata and processing state
+- **PostgreSQL** (via SQLAlchemy, migrations with Alembic): Stores podcasts, episode metadata and processing state
 - **Qdrant**: Vector database for semantic search over episode embeddings
 
 The module uses context managers for safe, session-per-operation database access with comprehensive logging and error handling.
@@ -41,12 +41,11 @@ The module uses context managers for safe, session-per-operation database access
 - `get_podcasts()`: Returns list of unique podcast names
 - `get_episode_by_number(podcast_name, episode_number)`: One episode by its number inside a podcast
 
-**SQLite Optimizations**
+**PostgreSQL connection settings**
 
-- NullPool connection pooling (avoids SQLite locking issues)
-- WAL mode for better concurrent access
-- 30-second busy timeout
-- Foreign key constraints enabled
+- `QueuePool` connection pooling (`pool_size=10`)
+- Per-connection `SET`s applied on connect (`optimize_postgresql_connection`): 30 s statement timeout, 10 s lock timeout, 60 s idle-in-transaction timeout, TCP keepalives
+- PostgreSQL only: `validate_database_url` refuses any other scheme
 
 ### qdrant_client.py
 
@@ -92,7 +91,7 @@ Filtering without indexes can be slow or fail.
 ### Session-Per-Operation
 
 ```python
-# SQLite
+# PostgreSQL
 with get_db_session() as session:
     episode = session.query(Episode).filter_by(uuid=uuid).first()
     episode.processing_stage = ProcessingStage.EMBEDDED
@@ -126,7 +125,7 @@ update_episode_in_db(
 Required in `.env`:
 
 ```bash
-DATABASE_URL=sqlite:///path/to/database.db
+BACKEND_URL=postgresql://user:password@host:5432/dbname
 QDRANT_URL=http://localhost:6333
 QDRANT_COLLECTION_NAME=podcast_episodes
 QDRANT_API_KEY=xxx  # Optional for local deployment
@@ -136,7 +135,7 @@ QDRANT_API_KEY=xxx  # Optional for local deployment
 
 1. **Episode IDs vs UUIDs**: `episode_id` is NOT unique across podcasts. Always use `uuid` for cross-podcast lookups and Qdrant linking.
 2. **Processing Stage Transitions**: Stages are sequential and implied - don't skip stages, reconciliation logic depends on this order.
-3. **SQLite Thread Safety**: Uses NullPool and `check_same_thread=False` but still subject to locking under heavy writes.
+3. **Engine at import**: `database.py` reads `BACKEND_URL` and builds the engine when `src.db` is imported, and raises if the variable is unset. Tests set a placeholder URL in `tests/conftest.py`; the engine only connects on first use.
 4. **Qdrant Payload Indexes**: Must call `ensure_payload_indexes()` before filtering on `episode_id` or `db_uuid`.
 5. **Database Migrations**: `init_database()` creates tables but doesn't run Alembic migrations - use `alembic upgrade head`.
 6. **Multi-Chunk Limit**: `get_episode_vectors()` assumes max 100 chunks per episode. Increase `limit` parameter if episodes exceed this.

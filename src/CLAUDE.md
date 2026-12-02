@@ -4,6 +4,9 @@
 
 This is a French-language podcast RAG (Retrieval Augmented Generation) system for notpatrick's podcasts. It provides end-to-end processing from RSS feed ingestion to semantic search via an MCP server.
 
+For orientation (where things are, how they connect), read the codemaps in
+`docs/CODEMAPS/` first. This file carries the contracts.
+
 This documentation is intended to be a **source of truth for automated code reviews** (e.g., CodeRabbit) and for humans. When in doubt, prefer the **Contracts / Invariants** section below.
 
 ## Architecture
@@ -11,8 +14,9 @@ This documentation is intended to be a **source of truth for automated code revi
 ```
 src/
 ├── chunker/       # Token counting and text chunking
-├── db/            # SQLite + Qdrant database layer
+├── db/            # PostgreSQL + Qdrant database layer
 ├── embedder/      # VoyageAI embedding generation
+├── evaluation/    # RAGAS evaluation dataset generation
 ├── ingestion/     # RSS sync, audio download, reconciliation
 ├── llm/           # OpenAI integration
 ├── logger/        # Centralized logging utilities
@@ -120,9 +124,12 @@ When reviewing changes:
 
 These are not "gotchas"; they are known runtime issues or inconsistencies that should be fixed.
 
-1. **LocalStorage.\_get_absolute_filename is incorrect**: it references cloud attributes (`endpoint`, `bucket_name`) that do not exist in LocalStorage.
-2. **Model naming drift** (fixed): embedder and query config both read the embedding model from `src/model_config.py` (`VOYAGE_EMBEDDING_MODEL`, default `voyage-3.5`). Do not hardcode model names elsewhere.
-3. **Global Settings conflicts**: query modules set `llama_index.core.Settings.*` globally; multiple instances can conflict.
+1. **Import-time side effects**: `src/db/database.py` reads `BACKEND_URL` and builds the engine at import; `src/mcp/config.py` reads the JWT public key file at import; `src/query/config.py` calls `load_dotenv()` at import. Tests work around the first two in `tests/conftest.py` (placeholder URL, throwaway key); see `docs/CODEMAPS/testing.md`.
+2. **Global Settings conflicts**: query modules set `llama_index.core.Settings.*` globally; multiple instances can conflict.
+3. **No retry on provider errors**: a transient Gemini or Voyage error fails the episode for the run, and a failed transcription or embedding marks it `ERROR`.
+4. **`get_cloud_storage()` is not cached**, whatever its docstring says: every call builds a new boto3 client.
+
+Model names: every module reads them from `src/model_config.py`. Do not hardcode a model name elsewhere.
 
 ---
 
@@ -133,16 +140,16 @@ These are not "gotchas"; they are known runtime issues or inconsistencies that s
 | Transcription | Google Gemini (gemini-3-flash-preview)           |
 | Embeddings    | VoyageAI (`voyage-3.5`, env-overridable)         |
 | Vector Store  | Qdrant                                           |
-| SQL Database  | SQLite with SQLAlchemy                           |
-| LLM           | Claude (query) + OpenAI (misc)                   |
-| Reranking     | BGE-M3 multilingual                              |
+| SQL Database  | PostgreSQL with SQLAlchemy (Alembic migrations)  |
+| LLM           | Claude (chat CLI) + OpenAI (summaries)           |
+| Reranking     | Cohere (`rerank-v3.5`, env-overridable)          |
 | Framework     | LlamaIndex                                       |
 
 ## Environment Variables
 
 ```bash
 # Database
-DATABASE_URL=sqlite:///path/to/database.db
+BACKEND_URL=postgresql://user:password@host:5432/dbname
 QDRANT_URL=http://localhost:6333
 QDRANT_COLLECTION_NAME=podcast_episodes
 QDRANT_API_KEY=xxx  # Optional for local
@@ -152,15 +159,18 @@ ANTHROPIC_API_KEY=xxx
 VOYAGE_API_KEY=xxx
 OPENAI_API_KEY=xxx
 GEMINI_API_KEY=xxx
+COHERE_API_KEY=xxx
 
-# Cloud Storage (optional)
+# MCP server auth
+JWT_PUBLIC_KEY_PATH=./public_key.pem
+
+# Cloud Storage (any S3-compatible provider)
 BUCKET_ENDPOINT=https://...
 BUCKET_KEY_ID=xxx
 BUCKET_ACCESS_KEY=xxx
 BUCKET_NAME=xxx
-
-# Podcast Feed
-FEED_URL=https://...
+BUCKET_REGION=ams3  # Optional
+BUCKET_LEGACY_NAMES=old-name  # Optional: former bucket names, comma-separated
 
 # Model selection (optional, defaults in src/model_config.py)
 GEMINI_TRANSCRIPTION_MODEL=gemini-3-flash-preview
@@ -169,19 +179,25 @@ VOYAGE_EMBEDDING_MODEL=voyage-3.5   # changing it requires re-embedding everythi
 COHERE_RERANK_MODEL=rerank-v3.5
 ```
 
+The full table, with which runtime needs which variable:
+`docs/CODEMAPS/dependencies.md`.
+
 ## Code Quality
 
 ```bash
 uv run ruff format
 uv run ruff check
+uv run pytest --cov
 ```
+
+Test rules: root `CLAUDE.md` § "Testing". Test layout: `docs/CODEMAPS/testing.md`.
 
 ## Module Documentation
 
 Each module has its own `CLAUDE.md` with detailed documentation:
 
 - [chunker/CLAUDE.md](chunker/CLAUDE.md) - Token counting, text chunking
-- [db/CLAUDE.md](db/CLAUDE.md) - SQLite + Qdrant dual-database
+- [db/CLAUDE.md](db/CLAUDE.md) - PostgreSQL + Qdrant dual-database
 - [embedder/CLAUDE.md](embedder/CLAUDE.md) - VoyageAI embedding generation
 - [ingestion/CLAUDE.md](ingestion/CLAUDE.md) - RSS sync, audio download
 - [llm/CLAUDE.md](llm/CLAUDE.md) - OpenAI speaker identification
