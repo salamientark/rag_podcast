@@ -47,13 +47,33 @@ dev = [
     "langchain-openai>=0.3.0",
     "langchain-voyageai>=0.3.0",
     "langchain-google-genai>=4.2.0",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.pytest.ini_options]
-addopts = ["--import-mode=importlib", "--strict-markers"]
+# Unmarked tests are unit tests: hermetic, and the only ones run by default.
+# `-m integration` or `-m live` on the command line replaces the default filter.
+addopts = [
+    "--import-mode=importlib",
+    "--strict-markers",
+    "-m",
+    "not integration and not live",
+]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
-    "integration: marks tests requiring external services",
+    "integration: needs a real Postgres, Qdrant or bucket; never in CI",
+    "live: calls a paid model API (Gemini, OpenAI, Voyage, Cohere); never in CI",
 ]
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["src/*/__main__.py"]
+
+[tool.coverage.report]
+# Whole-repo floor, measured 51% on 2026-12-01. Raise it as coverage rises;
+# never lower it to make a change pass.
+fail_under = 48
+show_missing = true
+skip_covered = true

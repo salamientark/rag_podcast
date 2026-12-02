@@ -36,4 +36,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: uv sync
-      - run: uv run pytest
+      # Unit tests only (default marker filter in pyproject.toml).
+      # Fails under the coverage floor set in [tool.coverage.report].
+      - run: uv run pytest --cov
