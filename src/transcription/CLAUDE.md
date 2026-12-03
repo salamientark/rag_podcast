@@ -17,7 +17,7 @@ Core transcription functionality using Google Gemini API.
 **Key Functions:**
 
 - `transcribe_with_gemini(file_path, description)` - Main transcription with speaker identification
-- `get_gemini_client()` - Returns configured Gemini client
+- `get_gemini_client()` - Returns the Gemini client, built with a 20 min request timeout and the retry budget of `src/retry_config.py` (HTTP 408, 429, 500, 502, 503; not 504, timeouts or network errors; the audio upload is outside the budget). Raises `ValueError` on a missing key or an invalid `PROVIDER_MAX_ATTEMPTS`
 
 **How it works:**
 

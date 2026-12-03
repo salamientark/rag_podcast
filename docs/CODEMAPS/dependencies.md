@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-01 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
+<!-- Generated: 2026-12-03 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
 
 # Dependencies
 
@@ -47,6 +47,17 @@ Model selection, all optional, defaults in `src/model_config.py`:
 
 Changing `VOYAGE_EMBEDDING_MODEL` means re-embedding every episode; the model
 must be a key of `VOYAGE_LIMITS` (`src/chunker/token_counter.py`).
+
+Provider retries, optional, default in `src/retry_config.py`:
+
+| Variable                | Default | Meaning                                                                               |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `PROVIDER_MAX_ATTEMPTS` | `5`     | Attempts per Gemini, Voyage or OpenAI call, first call included; range 1 to 10, `1` disables retries; blank = default, anything else aborts the pipeline CLI (dry run included) and `run_pipeline` at start with a `ValueError`. A count, not a duration. Pipeline only: the MCP server ignores it |
+
+Pipeline client request timeouts (constants, not env): Gemini 20 min
+(`GEMINI_REQUEST_TIMEOUT_MS`, `src/transcription/gemini_transcript.py`),
+Voyage 120 s (`VOYAGE_REQUEST_TIMEOUT_SECONDS`, `src/embedder/embed.py`),
+OpenAI 300 s (`OPENAI_REQUEST_TIMEOUT_SECONDS`, `src/llm/openai.py`).
 
 In `.env.example` but read by no code in `src/`: `DATABASE_URL` (SQLite era),
 `FEED_URL` (feeds are now rows of `podcasts`), `LANGFUSE_*`.
