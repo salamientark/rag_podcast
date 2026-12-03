@@ -42,8 +42,9 @@ if DATABASE_URL is None:
     raise ValueError("DATABASE_URL environment variable is not set")
 
 
+# log_args stays off: the argument is the connection URL, password included.
 @log_function(
-    logger_name="database", log_args=True, log_result=True, log_execution_time=True
+    logger_name="database", log_args=False, log_result=True, log_execution_time=True
 )
 def validate_database_url(url: str) -> tuple[bool, str]:
     """
@@ -77,8 +78,9 @@ def validate_database_url(url: str) -> tuple[bool, str]:
 
         return True, f"postgresql://{parsed.hostname}:{parsed.port or 5432}/{db_name}"
 
-    except Exception as e:
-        return False, f"Invalid database URL format: {e}"
+    except Exception:
+        # No exception text here: a parse error can quote part of the password.
+        return False, "Invalid database URL format"
 
 
 def optimize_postgresql_connection(dbapi_connection, connection_record):
@@ -242,6 +244,32 @@ def get_episode_from_date(
         else:
             logger.info("No episode found for the given date.")
     return dict_episodes
+
+
+def get_episode_by_number(
+    podcast_name: str, episode_number: int
+) -> Optional[Dict[str, Any]]:
+    """Fetch one episode by its number inside a podcast.
+
+    `episode_id` is only unique within a podcast, so the podcast is required.
+
+    Args:
+        podcast_name (str): Canonical podcast name (`Podcast.name`).
+        episode_number (int): The episode's number in that podcast, starting at 1.
+
+    Returns:
+        Optional[Dict[str, Any]]: The episode as a dictionary, or None if the
+        podcast has no episode with that number.
+    """
+    with get_db_session() as session:
+        episode = (
+            session.query(Episode)
+            .join(Podcast, Episode.podcast_id == Podcast.id)
+            .filter(Podcast.name == podcast_name)
+            .filter(Episode.episode_id == episode_number)
+            .first()
+        )
+        return episode.to_dict() if episode else None
 
 
 @log_function(logger_name="database", log_execution_time=True)

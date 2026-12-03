@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in \"${CLAUDE_PROJECT_DIR}\"/*.py) (cd \"${CLAUDE_PROJECT_DIR}\" && uv run ruff format \"$f\" && uv run ruff check --fix \"$f\") ;; esac"
+          },
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in \"${CLAUDE_PROJECT_DIR}\"/ui/*.ts|\"${CLAUDE_PROJECT_DIR}\"/ui/*.tsx) (cd \"${CLAUDE_PROJECT_DIR}/ui\" && pnpm exec biome check --write \"$f\") ;; esac"
+          }
+        ]
+      }
+    ]
+  }
+}

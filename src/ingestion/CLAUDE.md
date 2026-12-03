@@ -63,13 +63,13 @@ uv run -m src.ingestion.reconcile --days 7 --skip-qdrant
 
 ## Gotchas
 
-1. **Episode ID Assignment**: IDs assigned sequentially by RSS order (oldest first). Immutable once assigned.
+1. **Episode ID Assignment**: the number is the episode's position in the feed (oldest first = 1) when that number is free in the podcast; otherwise the next free number (`episode_numbering.py`). Immutable once assigned, and unique per podcast in the database (`uq_episodes_podcast_episode_id`).
 
 2. **Feedpress.me Redirects**: Audio URLs require browser headers to avoid 403 errors. Handled automatically.
 
 3. **Filename Sanitization**: Removes ALL punctuation, converts to lowercase, truncates at 100 chars.
 
-4. **Duplicate Detection**: Uses `(podcast, audio_url)` tuple, NOT episode title or GUID.
+4. **Duplicate Detection**: Uses `(podcast, audio_url)` tuple, NOT episode title or GUID. Unique in the database (`uq_episodes_podcast_audio_url`).
 
 5. **Processing Stage Progression**: Stages only move forward (except EMBEDDED verification).
 

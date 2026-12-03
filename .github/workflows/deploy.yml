@@ -1,28 +1,60 @@
 # See https://fly.io/docs/app-guides/continuous-deployment-with-github-actions/
 
 name: Deploy
+# Runs after the CI workflow, never straight from a push: a commit on main is
+# deployed only once its lint and tests have passed.
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
 jobs:
   deploy-fly:
     name: Deploy MCP to Fly.io
+    # CI also runs on pull requests; only a green push to main deploys.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     concurrency: deploy-fly
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The commit CI tested, not whatever main points to by now.
+          ref: ${{ github.event.workflow_run.head_sha }}
+      # A CI run re-run from the Actions page, or one that finishes after a
+      # newer push, carries an older commit: deploying it would roll
+      # production back. Only the commit main points to is deployed.
+      - name: Check that the tested commit is still the tip of main
+        id: tip
+        env:
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$main_sha" = "$TESTED_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deploy skipped: $TESTED_SHA is not the tip of main ($main_sha)."
+          fi
       - uses: superfly/flyctl-actions/setup-flyctl@master
-      - run: flyctl deploy --remote-only
+        if: steps.tip.outputs.current == 'true'
+      # --ha=false: one Machine, not two (Free plan budget)
+      - run: flyctl deploy --remote-only --ha=false
+        if: steps.tip.outputs.current == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
   deploy-vercel:
     name: Deploy UI to Vercel
+    # Disabled while the UI is being reworked. Remove this line to deploy again.
+    if: false
     runs-on: ubuntu-latest
     concurrency: deploy-vercel
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 9

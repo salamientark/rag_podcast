@@ -12,6 +12,7 @@ import logging
 from typing import List, Optional
 
 from llama_index.core import Settings, VectorStoreIndex
+from llama_index.core.postprocessor.types import BaseNodePostprocessor
 from llama_index.core.retrievers import VectorIndexRetriever
 from llama_index.core.schema import NodeWithScore
 from llama_index.core.vector_stores.types import MetadataFilter, MetadataFilters
@@ -31,40 +32,60 @@ class PodcastQueryService:
     for the MCP client to synthesize. No LLM generation at this layer.
     """
 
-    def __init__(self, config: QueryConfig):
+    def __init__(
+        self,
+        config: QueryConfig,
+        *,
+        index: Optional[VectorStoreIndex] = None,
+        reranker: Optional[BaseNodePostprocessor] = None,
+    ):
         """
         Initialize the core query service.
 
         Args:
             config: QueryConfig instance with all settings
+            index: Index to search. When omitted, the service connects to the
+                Qdrant collection named in `config` and embeds with VoyageAI.
+            reranker: Postprocessor that reorders retrieved chunks. When
+                omitted, the Cohere reranker named in `config` is used.
 
         Raises:
             ConnectionError: If unable to connect to Qdrant
-            ValueError: If API keys are missing
+            ValueError: If an API key needed by a part that was not passed in
+                is missing
         """
         self.config = config
         self.logger = logging.getLogger(__name__)
 
         try:
-            self._validate_config()
-            self._setup_models()
-            self._setup_vector_store()
-            self._setup_query_engine()
+            self._validate_config(
+                needs_voyage=index is None, needs_cohere=reranker is None
+            )
+            if index is None:
+                self._setup_models()
+                self._setup_vector_store()
+            else:
+                self.index = index
+            self._setup_query_engine(reranker)
             self.logger.info("Podcast query service initialized successfully")
         except Exception as e:
             self.logger.error(f"Failed to initialize query service: {e}")
             raise
 
-    def _validate_config(self):
-        """Validate required configuration and API keys.
+    def _validate_config(self, needs_voyage: bool = True, needs_cohere: bool = True):
+        """Validate the API keys of the parts the service builds itself.
+
+        Args:
+            needs_voyage: Whether the service builds its own index.
+            needs_cohere: Whether the service builds its own reranker.
 
         Raises:
-            ValueError: If required API keys are missing.
+            ValueError: If a required API key is missing.
         """
-        if not self.config.voyage_api_key:
+        if needs_voyage and not self.config.voyage_api_key:
             raise ValueError("VOYAGE_API_KEY is required")
 
-        if not self.config.cohere_api_key:
+        if needs_cohere and not self.config.cohere_api_key:
             raise ValueError("COHERE_API_KEY is required")
 
     def _setup_models(self):
@@ -134,11 +155,11 @@ class PodcastQueryService:
                 f"Cannot connect to Qdrant at {self.config.qdrant_url}: {e}"
             )
 
-    def _setup_query_engine(self):
-        """Configure the retriever with Cohere reranking.
+    def _setup_query_engine(self, reranker: Optional[BaseNodePostprocessor] = None):
+        """Configure the retriever and the reranker.
 
-        Builds a `VectorIndexRetriever` and sets up the Cohere reranker
-        postprocessor for semantic relevance boosting.
+        Args:
+            reranker: Reranker to use instead of building the Cohere one.
         """
         # Create retriever (fetches more candidates for reranking)
         self.retriever = VectorIndexRetriever(
@@ -146,13 +167,9 @@ class PodcastQueryService:
             similarity_top_k=self.config.similarity_top_k,
         )
 
-        # Set up Cohere reranker
-        if not self.config.cohere_api_key:
-            raise ValueError("COHERE_API_KEY is required for reranking")
-
-        # api_key is verified to be non-None at this point
-        self.reranker = get_cohere_reranker(
-            api_key=str(self.config.cohere_api_key),  # Explicit cast to str
+        # `_validate_config` has checked the Cohere key when it is needed.
+        self.reranker = reranker or get_cohere_reranker(
+            api_key=str(self.config.cohere_api_key),
             model=self.config.cohere_rerank_model,
             top_n=self.config.rerank_top_n,
         )
@@ -229,6 +246,7 @@ class PodcastQueryService:
         context: Optional[str] = None,
         *,
         podcast: Optional[str] = None,
+        episode_number: Optional[int] = None,
     ) -> str:
         """
         Process a single query and return formatted chunks.
@@ -240,14 +258,20 @@ class PodcastQueryService:
             question: User's question in French
             context: Optional context from external conversation management
             podcast: Optional podcast name to filter retrieval (exact match on Qdrant payload `podcast`). If omitted, searches across all podcasts.
+            episode_number: Optional episode number to restrict retrieval to one episode (Qdrant payload `episode_id`). Only meaningful with `podcast`, since numbers restart in each podcast.
 
         Returns:
             Markdown-formatted chunks with episode metadata
 
         Raises:
+            ValueError: If `episode_number` is given without `podcast`.
             Exception: If query processing fails
         """
         normalized_podcast = (podcast or "").strip() or None
+        if episode_number is not None and normalized_podcast is None:
+            raise ValueError(
+                "episode_number needs a podcast: numbers restart in each podcast"
+            )
         retriever = self.retriever
 
         try:
@@ -261,9 +285,12 @@ class PodcastQueryService:
 
             if normalized_podcast:
                 self.logger.debug(f"Applying podcast filter: {normalized_podcast}")
-                retriever_filters = MetadataFilters(
-                    filters=[MetadataFilter(key="podcast", value=normalized_podcast)]
-                )
+                filters = [MetadataFilter(key="podcast", value=normalized_podcast)]
+                if episode_number is not None:
+                    filters.append(
+                        MetadataFilter(key="episode_id", value=episode_number)
+                    )
+                retriever_filters = MetadataFilters(filters=filters)
                 retriever = VectorIndexRetriever(
                     index=self.index,
                     similarity_top_k=self.config.similarity_top_k,

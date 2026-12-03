@@ -8,6 +8,7 @@ import {
   getChatHistoryPaginationKey,
   type ChatHistory,
 } from '@/components/sidebar-history';
+import { toast } from '@/components/toast';
 import type { VisibilityType } from '@/components/visibility-selector';
 
 export function useChatVisibility({
@@ -35,14 +36,26 @@ export function useChatVisibility({
     return chat.visibility;
   }, [history, chatId, localVisibility]);
 
-  const setVisibilityType = (updatedVisibilityType: VisibilityType) => {
+  const setVisibilityType = async (updatedVisibilityType: VisibilityType) => {
+    const previousVisibilityType = visibilityType;
     setLocalVisibility(updatedVisibilityType);
     mutate(unstable_serialize(getChatHistoryPaginationKey));
 
-    updateChatVisibility({
-      chatId: chatId,
-      visibility: updatedVisibilityType,
-    });
+    try {
+      await updateChatVisibility({
+        chatId: chatId,
+        visibility: updatedVisibilityType,
+      });
+    } catch (_error) {
+      // The server refused the change (session expired, not the owner):
+      // show the visibility it still has.
+      setLocalVisibility(previousVisibilityType);
+      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      toast({
+        type: 'error',
+        description: 'Failed to update the chat visibility.',
+      });
+    }
   };
 
   return { visibilityType, setVisibilityType };

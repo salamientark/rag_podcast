@@ -1,0 +1,37 @@
+#!/bin/sh
+# Format and lint the staged Python files with ruff.
+# Enable once per clone: git config core.hooksPath .githooks
+set -e
+
+STAGED=$(mktemp)
+FULLY_STAGED=$(mktemp)
+trap 'rm -f "$STAGED" "$FULLY_STAGED"' EXIT
+
+git diff --cached --name-only --diff-filter=ACMR -- '*.py' >"$STAGED"
+[ -s "$STAGED" ] || exit 0
+
+# ruff rewrites the file in the worktree and the file is staged again below.
+# A file with both staged and unstaged changes would have its unstaged part
+# pulled into the commit, so such files are checked but not rewritten.
+while IFS= read -r f; do
+  if git diff --quiet -- "$f"; then
+    printf '%s\n' "$f" >>"$FULLY_STAGED"
+  else
+    echo "[pre-commit] partially staged, not auto-fixed: $f"
+  fi
+done <"$STAGED"
+
+if [ -s "$FULLY_STAGED" ]; then
+  echo "[pre-commit] ruff: fixing and formatting staged Python files"
+  while IFS= read -r f; do
+    uv run ruff check --fix --quiet "$f" || true
+    uv run ruff format --quiet "$f"
+    git add -- "$f"
+  done <"$FULLY_STAGED"
+fi
+
+# Fail the commit on anything ruff could not fix.
+while IFS= read -r f; do
+  uv run ruff check "$f"
+  uv run ruff format --check --quiet "$f"
+done <"$STAGED"

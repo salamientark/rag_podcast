@@ -24,6 +24,7 @@ Entry point for running the MCP server.
 
 Core configuration and dependency injection.
 
+- **`load_public_key(path)`**: reads the JWT public key (PEM). Called at import with `JWT_PUBLIC_KEY_PATH`: the module does not import without a readable key file
 - **`mcp`**: Global FastMCP instance named "Rag Podcast Server"
 - **`config`**: Global QueryConfig instance
 - **`get_query_service()`**: Lazy-initializes singleton PodcastQueryService
@@ -32,35 +33,59 @@ Core configuration and dependency injection.
 
 French-language system prompt for the MCP server.
 
-- Instructs AI to use the MCP tool for all podcast-related queries
+- Instructs AI to use the MCP tools for all podcast-related queries
+- Names no podcast: clients discover them with `list_podcasts`
 
-### `tools/query_db.py`
+### `podcast_lookup.py`
 
-The core MCP tool implementation.
+`resolve_podcast(identifier)` turns a podcast name or slug into the canonical
+name stored in the database. Every tool that takes a `podcast` goes through it.
 
-- **`@mcp.tool() async def query_db(question: str) -> str`**
-  - Stateless RAG query - each call is independent
-  - Delegates to `PodcastQueryService.query()`
+### `tools/`
+
+| Tool | Purpose |
+| --- | --- |
+| `list_podcasts()` | Podcasts in the database (name, slug, episode count) |
+| `ask_podcast(question, podcast?, episode_number?)` | Semantic search over transcripts; with `podcast` + `episode_number`, inside one episode |
+| `list_episodes(beginning, podcast)` | Episode numbers, titles and dates |
+| `get_episode_info(date, podcast, episode_number?)` | Metadata of one episode, by number or by date |
+| `get_episode_summary(date, podcast, language?, episode_number?)` | Stored summary of one episode, by number or by date |
 
 ## Critical Contracts (for reviews)
 
 ### Stateless design
 
-The server maintains NO conversation history. Each `query_db()` call is independent. The MCP client handles:
-
-- Conversation context
-- Query reformulation
-- Multi-turn reasoning
+The server maintains NO conversation history. Each tool call is independent.
+The MCP client handles conversation context, query reformulation and
+multi-turn reasoning.
 
 ### Singleton service pattern
 
 Single `PodcastQueryService` instance shared across all requests via lazy initialization.
 
+### No hardcoded podcasts
+
+The podcasts are the rows of the `podcasts` table. Do not add a podcast name to
+the code or to the prompt: a podcast added from a new RSS feed must work in
+every tool once it is synced.
+
+### Episode numbers
+
+`episode_number` in the tools is `Episode.episode_id`: the episode's position
+in its podcast, 1 being the oldest. It only identifies an episode together with
+its podcast, so a tool that takes a number must also take the podcast.
+
+### Error details stay on the server
+
+The server is built with `mask_error_details=True`: an exception a tool lets
+through reaches the client as `Error calling tool '<name>'`, without its text.
+Database and provider errors carry hosts and SQL. A message meant for the
+client is returned as the tool result, or raised as a `ToolError`.
+
 ### Tool naming consistency
 
-The MCP tool function is currently named `query_db`. Prompts and client integrations must refer to the correct tool name.
-
-If a prompt mentions a different tool name (e.g., `query_podcast`), that is a mismatch and should be corrected to avoid tool-call failures.
+`prompts.py` describes each tool and its parameters. Keep it in step with the
+tool signatures, and keep `ui/lib/ai/prompts.ts` in step too.
 
 ## Gotchas
 
@@ -72,7 +97,7 @@ If a prompt mentions a different tool name (e.g., `query_podcast`), that is a mi
 
 4. **Transport**: Currently configured for HTTP. Update `mcp.run()` for stdio.
 
-5. **Import Order**: `tools/query_db.py` imported at end of `config.py` after `mcp` is defined.
+5. **Import Order**: the tools are imported at the end of `config.py`, after `mcp` is defined.
 
 ## Running the Server
 

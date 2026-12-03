@@ -4,6 +4,7 @@ __pycache__
 **/node_modules/
 
 *.env*
+*.dotenv*
 !.env.example
 *.pem
 TODO.md
@@ -19,3 +20,34 @@ qdrant_storage/
 
 # Ease of use scripts
 scripts/utils/
+
+# Local data, dumps, logs and traces: may hold production data, never commit
+*.dump
+*.log
+/logfile
+/saves/
+/tmp/
+/tmp_a
+/trace-*.json
+/transcript.json
+/evaluation_data.json
+/formatted.txt
+/gemini_transcript
+/RSS
+/*.csv
+/*.csv_old
+/.opencode/
+
+# Build caches
+*.tsbuildinfo
+.coverage
+htmlcov/
+
+# Scratch files at the repository root
+/a
+/b
+/c
+/eleven_lab_test.txt
+
+# Personal Claude Code settings (the shared ones are .claude/settings.json)
+.claude/settings.local.json

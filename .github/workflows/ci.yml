@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to the same branch cancels the older run. On main this also
+# keeps deploys in order: only the latest commit's run can finish green.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -30,4 +36,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: uv sync
-      - run: uv run pytest
+      # Unit tests only (default marker filter in pyproject.toml).
+      # Fails under the coverage floor set in [tool.coverage.report].
+      - run: uv run pytest --cov

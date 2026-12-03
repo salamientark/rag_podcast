@@ -1,0 +1,83 @@
+<!-- Generated: 2026-12-01 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
+
+# Dependencies
+
+## External services
+
+| Service            | Used for                         | Code                                   | Used by           |
+| ------------------ | -------------------------------- | -------------------------------------- | ----------------- |
+| PostgreSQL         | Episodes, podcasts, stages       | `src/db/database.py`                   | pipeline, MCP     |
+| Qdrant             | Chunk vectors                    | `src/db/qdrant_client.py`, `src/query/service.py` | pipeline, MCP |
+| S3-compatible bucket | Transcripts, summaries, audio  | `src/storage/cloud.py` (boto3)         | pipeline, MCP     |
+| Google Gemini      | Transcription + speaker names    | `src/transcription/gemini_transcript.py` | pipeline        |
+| OpenAI             | Episode summaries                | `src/llm/openai.py`, `src/transcription/summarize.py` | pipeline |
+| VoyageAI           | Embeddings (documents and queries) | `src/embedder/embed.py`, `src/query/service.py` | pipeline, MCP |
+| Cohere             | Reranking                        | `src/query/postprocessors.py`          | MCP               |
+| Anthropic          | Answer writing in the chat CLI   | `src/query/__main__.py`                | chat CLI only     |
+
+Local Qdrant: `docker compose up -d` (port 6333, data in `qdrant_storage/`).
+
+## Environment variables (backend)
+
+Template: `.env.example`. Names below are the ones the code reads.
+
+| Variable                                   | Required by         | Notes                                               |
+| ------------------------------------------ | ------------------- | --------------------------------------------------- |
+| `BACKEND_URL`                              | everything in `src/db` | Postgres URL. Read at import: `src.db` will not import without it |
+| `QDRANT_URL`, `QDRANT_COLLECTION_NAME`     | pipeline, MCP       |                                                     |
+| `QDRANT_API_KEY`                           | Qdrant Cloud        | unset for local Qdrant                              |
+| `BUCKET_ENDPOINT`, `BUCKET_KEY_ID`, `BUCKET_ACCESS_KEY`, `BUCKET_NAME` | pipeline, MCP |                               |
+| `BUCKET_REGION`                            | optional            | signing region, default `ams3`                      |
+| `BUCKET_LEGACY_NAMES`                      | optional, pipeline and MCP | former bucket names, comma-separated: stored URLs under them still resolve |
+| `GEMINI_API_KEY`                           | pipeline            |                                                     |
+| `OPENAI_API_KEY`                           | pipeline            |                                                     |
+| `VOYAGE_API_KEY`                           | pipeline, MCP       |                                                     |
+| `COHERE_API_KEY`                           | MCP                 | the query service refuses to start without it       |
+| `ANTHROPIC_API_KEY`                        | chat CLI            |                                                     |
+| `JWT_PUBLIC_KEY_PATH`                      | MCP                 | PEM file read at import of `src/mcp/config.py`      |
+
+Model selection, all optional, defaults in `src/model_config.py`:
+
+| Variable                     | Default                  |
+| ---------------------------- | ------------------------ |
+| `GEMINI_TRANSCRIPTION_MODEL` | `gemini-3-flash-preview` |
+| `OPENAI_SUMMARY_MODEL`       | `gpt-5.2`                |
+| `VOYAGE_EMBEDDING_MODEL`     | `voyage-3.5`             |
+| `COHERE_RERANK_MODEL`        | `rerank-v3.5`            |
+
+Changing `VOYAGE_EMBEDDING_MODEL` means re-embedding every episode; the model
+must be a key of `VOYAGE_LIMITS` (`src/chunker/token_counter.py`).
+
+In `.env.example` but read by no code in `src/`: `DATABASE_URL` (SQLite era),
+`FEED_URL` (feeds are now rows of `podcasts`), `LANGFUSE_*`.
+
+The UI has its own template: `ui/.env.example` (`FRONTEND_URL`,
+`MCP_SERVER_URL`, `MCP_PRIVATE_KEY`, `AUTH_*`, ...).
+
+## Python packages (`pyproject.toml`, managed by `uv`)
+
+- **Data**: `sqlalchemy`, `alembic`, `psycopg2`, `qdrant-client`, `boto3`,
+  `uuid-utils`, `numpy`
+- **RAG**: `llama-index-core` + Qdrant / Voyage / Cohere / Anthropic / OpenAI
+  integrations, `voyageai`, `chonkie`, `tiktoken`
+- **Models**: `google-genai`, `openai`
+- **Server**: `fastmcp`, `python-jose`
+- **Ingestion**: `requests`, `beautifulsoup4`, `lxml`
+- **Dev group**: `pytest`, `pytest-cov`, `ragas`, `langchain-*`, `datasets`,
+  `pandas`, `rapidfuzz`
+
+## CI and deploy
+
+| Workflow                       | Trigger                         | Does                                                   |
+| ------------------------------ | ------------------------------- | ------------------------------------------------------ |
+| `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor) |
+| `.github/workflows/deploy.yml` | `CI` succeeded on a push to `main` | `flyctl deploy` of the MCP server; Vercel job is off (`if: false`) |
+
+- **Fly.io** (`fly.toml`): app `rag-podcast`, region `cdg`, one shared-CPU
+  512 MB machine, stops when idle, health check `GET /health`. Secrets are set
+  with `fly secrets set`; the list is in the `fly.toml` header.
+- **Image** (`Dockerfile`): `python:3.13-slim`, `uv sync --frozen --no-dev`,
+  copies `src/` only, writes `$PUBLIC_KEY_PEM` to `public_key.pem` at start,
+  runs `python -m src.mcp.server --host 0.0.0.0 --port $PORT`.
+- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile;
+  `src/CLAUDE.md` is written as its contract reference.

@@ -16,8 +16,9 @@ Both modes use VoyageAI embeddings with Qdrant vector store and Claude LLM for g
 **Stateless RAG service** - Core querying logic without conversation memory.
 
 - Retrieves relevant podcast chunks using vector similarity
-- Applies optional BGE-M3 reranking for better French results
+- Reranks the candidates with Cohere (always on; `COHERE_API_KEY` required)
 - Handles temporal sorting for queries about "recent episodes"
+- `PodcastQueryService(config, index=..., reranker=...)`: both are optional. Left out, the service connects to Qdrant and builds the Cohere reranker itself (production). Passed in, it makes no network call (tests: in-memory Qdrant + `MockEmbedding`, see `tests/test_query_service.py`).
 
 ### PodcastQueryAgent (`__main__.py`)
 
@@ -33,13 +34,12 @@ Both modes use VoyageAI embeddings with Qdrant vector store and Claude LLM for g
 
 - `llm_model`: Claude Sonnet 4 (default: "claude-sonnet-4-20250514")
 - `embedding_model`: VoyageAI (default: "voyage-3.5" in config)
-- `rerank_model`: BGE-M3 multilingual reranker
+- `cohere_rerank_model`: Cohere reranker (env `COHERE_RERANK_MODEL`, default `rerank-v3.5`)
 
 **Retrieval settings:**
 
-- `similarity_top_k=5`: Initial retrieval count
-- `rerank_top_n=3`: Final chunks after reranking
-- `use_reranking=True`: Enable/disable reranking
+- `similarity_top_k=10`: Initial retrieval count
+- `rerank_top_n=5`: Final chunks after reranking
 
 ## Postprocessors
 
@@ -47,9 +47,9 @@ Both modes use VoyageAI embeddings with Qdrant vector store and Claude LLM for g
 
 Sorts retrieved nodes by episode ID (descending) for temporal queries. Detects keywords: "derniers", "dernier", "récent", "recent", "nouveau", "nouvelles"
 
-### get_reranker()
+### get_cohere_reranker()
 
-Creates `SentenceTransformerRerank` instance using BGE-M3 model.
+Creates the Cohere rerank postprocessor (`api_key`, `model`, `top_n`).
 
 ## Critical Contracts (for reviews)
 
@@ -79,14 +79,13 @@ Do not assume `episode_id` is globally unique.
 ## Gotchas
 
 1. **Temporal sorting assumption**: assumes higher `episode_id` = more recent. This is only valid if episode_id assignment is chronological and stable per podcast.
-2. **Reranking performance**: BGE-M3 is slower but more accurate.
+2. **Reranking is a network call**: one Cohere request per query; it is skipped when retrieval returns nothing.
 3. **Async-only query**: must be called with `await` or `asyncio.run()`.
 
 ## CLI Entry Points
 
 ```bash
 uv run -m src.query
-uv run -m src.query --enable-reranking
 uv run -m src.query --mcp-server-url http://localhost:9000
 ```
 

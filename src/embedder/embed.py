@@ -7,6 +7,7 @@ from pathlib import Path
 import voyageai
 
 from src.logger import log_function
+from src.model_config import get_embedding_model
 from src.db.database import get_db_session, update_episode_in_db
 from src.db.qdrant_client import (
     get_qdrant_client,
@@ -14,6 +15,7 @@ from src.db.qdrant_client import (
     get_episode_vectors,
 )
 from src.db.models import Episode, ProcessingStage
+from src.db.point_ids import episode_point_id
 from src.chunker.token_counter import check_voyage_limits, count_tokens
 from src.chunker import chunk_long_text
 
@@ -74,7 +76,7 @@ def embed_text(text: str | list[str], dimensions: int = 1024) -> Any:
         texts_to_embed = [text] if isinstance(text, str) else text
 
         # Check token limits before making API call
-        model_name = "voyage-3.5"
+        model_name = get_embedding_model()
         limit_check = check_voyage_limits(texts_to_embed, model=model_name)
 
         if not limit_check["fits"]:
@@ -427,6 +429,7 @@ def process_episode_embedding(
                         if hasattr(embedding, "tolist")
                         else embedding,
                         payload=chunk_payload,
+                        point_id=episode_point_id(str(episode_uuid), i),
                     )
             logger.info(f"Uploaded {len(embeddings_list)} chunk embedding(s) to Qdrant")
 
@@ -483,6 +486,7 @@ def process_episode_embedding(
                     collection_name=collection_name,
                     vector=embedding,
                     payload=chunk_payload,
+                    point_id=episode_point_id(str(episode_uuid), i),
                 )
         logger.info(
             f"Uploaded {len(embeddings_list)} chunk embedding(s) to Qdrant collection '{collection_name}'"
