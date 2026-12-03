@@ -51,10 +51,17 @@ def get_voyage_client() -> voyageai.Client:
 
     The client reads VOYAGE_API_KEY from the environment. It retries HTTP 429,
     502, 503, 504 and a request timeout with exponential backoff, up to
-    PROVIDER_MAX_ATTEMPTS attempts (see src.retry_config). It does not retry
-    HTTP 500 or connection errors. Each attempt times out after
-    VOYAGE_REQUEST_TIMEOUT_SECONDS, so one call is bounded by attempts times
-    that timeout plus backoff.
+    PROVIDER_MAX_ATTEMPTS attempts (see src.retry_config). Backoff starts at
+    1 s, doubles and is capped at 16 s: about 15 s in all with the default 5
+    attempts, so a rate limit that lasts a minute still fails. It does not
+    retry HTTP 500, nor a connection error once the HTTP layer gives up:
+    below this loop, the SDK's requests adapter retries a failed connection
+    setup twice per attempt, without backoff and outside the budget.
+
+    Each attempt uses VOYAGE_REQUEST_TIMEOUT_SECONDS as its requests timeout:
+    the limit to connect and between two received bytes, not a cap on the
+    whole request. One call lasts about attempts times that timeout plus
+    backoff when the server goes silent.
 
     Returns:
         Configured Voyage AI client.

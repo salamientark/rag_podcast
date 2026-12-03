@@ -44,13 +44,22 @@ def _isolate(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     llm_openai._async_client = None
 
 
+def _assert_openai_timeout(timeout: Any) -> None:
+    """Check the long read timeout did not also become the connect timeout."""
+    assert timeout.read == llm_openai.OPENAI_REQUEST_TIMEOUT_SECONDS
+    assert timeout.connect == llm_openai.OPENAI_CONNECT_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("attempts", [1, 4, 10])
 def test_get_voyage_client_passes_budget_and_timeout(
-    monkeypatch: pytest.MonkeyPatch,
+    attempts: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv(ENV_VAR, str(attempts))
     monkeypatch.setattr(embed.voyageai, "Client", _FakeVoyage)
     client = embed.get_voyage_client()
+    # voyageai counts attempts, first call included, despite the name.
     assert client.kwargs == {
-        "max_retries": 4,
+        "max_retries": attempts,
         "timeout": embed.VOYAGE_REQUEST_TIMEOUT_SECONDS,
     }
 
@@ -103,15 +112,40 @@ def test_init_returns_none_without_key(
         (llm_openai.init_llm_openai_async, "AsyncOpenAI"),
     ],
 )
+@pytest.mark.parametrize(("attempts", "retries"), [(1, 0), (4, 3), (10, 9)])
 def test_init_passes_timeout_and_retries(
-    init: Any, attr: str, monkeypatch: pytest.MonkeyPatch
+    init: Any,
+    attr: str,
+    attempts: int,
+    retries: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv(ENV_VAR, str(attempts))
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(llm_openai, attr, _Recorder)
     client = init()
-    assert client.kwargs["max_retries"] == 3
-    assert client.kwargs["timeout"] == llm_openai.OPENAI_REQUEST_TIMEOUT_SECONDS
+    # openai counts retries after the first call.
+    assert client.kwargs["max_retries"] == retries
     assert client.kwargs["api_key"] == "sk-test"
+    _assert_openai_timeout(client.kwargs["timeout"])
+
+
+@pytest.mark.parametrize(
+    ("init", "attr"),
+    [
+        (llm_openai.init_llm_openai, "OpenAI"),
+        (llm_openai.init_llm_openai_async, "AsyncOpenAI"),
+    ],
+)
+def test_init_returns_none_when_the_sdk_rejects_the_arguments(
+    init: Any, attr: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _reject(**kwargs: Any) -> None:
+        raise ValueError("bad client argument")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(llm_openai, attr, _reject)
+    assert init() is None
 
 
 @pytest.mark.parametrize(
@@ -128,5 +162,5 @@ def test_cached_getters_build_once_with_budget(
     monkeypatch.setattr(llm_openai, attr, _Recorder)
     first = getter()
     assert first.kwargs["max_retries"] == 3
-    assert first.kwargs["timeout"] == llm_openai.OPENAI_REQUEST_TIMEOUT_SECONDS
+    _assert_openai_timeout(first.kwargs["timeout"])
     assert getter() is first

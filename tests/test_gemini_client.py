@@ -77,11 +77,12 @@ def test_missing_api_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         gemini_transcript.get_gemini_client()
 
 
+@pytest.mark.parametrize("attempts", [1, 4, 10])
 def test_client_built_with_timeout_and_retry_budget(
-    monkeypatch: pytest.MonkeyPatch,
+    attempts: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", "4")
+    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", str(attempts))
     monkeypatch.setattr(gemini_transcript.genai, "Client", _Recorder)
 
     client = gemini_transcript.get_gemini_client()
@@ -89,8 +90,9 @@ def test_client_built_with_timeout_and_retry_budget(
     http_options = client.kwargs["http_options"]
     assert client.kwargs["api_key"] == "test-key"
     assert http_options.timeout == gemini_transcript.GEMINI_REQUEST_TIMEOUT_MS
-    assert gemini_transcript.GEMINI_REQUEST_TIMEOUT_MS == 20 * 60 * 1000
-    assert http_options.retry_options.attempts == 4
+    assert http_options.retry_options.attempts == attempts
+    # 504 is the server deadline (X-Server-Timeout): never resent.
+    assert http_options.retry_options.http_status_codes == [408, 429, 500, 502, 503]
     assert (
         http_options.retry_options.initial_delay
         == gemini_transcript.GEMINI_RETRY_INITIAL_DELAY
@@ -119,7 +121,7 @@ def test_transcribe_uses_get_gemini_client(
 
 
 @pytest.mark.parametrize("text", [None, "", "   \n"])
-def test_empty_response_fails_without_retry(
+def test_empty_response_raises_with_finish_reason(
     text: str | None, monkeypatch: pytest.MonkeyPatch, audio_file: Path
 ) -> None:
     candidate = SimpleNamespace(finish_reason="SAFETY", safety_ratings=None)

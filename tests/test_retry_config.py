@@ -33,7 +33,6 @@ def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_default_used_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV_VAR, raising=False)
     assert retry_config.get_provider_max_attempts() == 5
-    assert retry_config.DEFAULT_PROVIDER_MAX_ATTEMPTS == 5
 
 
 def test_env_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,90 +43,41 @@ def test_env_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
     assert retry_config.get_provider_max_attempts() == 7
 
 
-def test_blank_env_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, "   ")
+@pytest.mark.parametrize("value", ["", "   ", "\t\n"])
+def test_blank_env_falls_back_to_default(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ENV_VAR, value)
     assert retry_config.get_provider_max_attempts() == (
         retry_config.DEFAULT_PROVIDER_MAX_ATTEMPTS
     )
 
 
-def test_env_overrides_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, " 3 ")
-    assert retry_config.get_provider_max_attempts() == 3
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("1", 1), ("10", 10), (" 3 ", 3), ("+3", 3), ("05", 5)],
+)
+def test_valid_value_is_accepted(
+    value: str, expected: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bounds are inclusive; 1 means a single attempt, so no retry."""
+    monkeypatch.setenv(ENV_VAR, value)
+    assert retry_config.get_provider_max_attempts() == expected
 
 
-def test_one_attempt_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, "1")
-    assert retry_config.get_provider_max_attempts() == 1
-
-
-def test_upper_bound_is_ten() -> None:
-    assert retry_config.MAX_PROVIDER_MAX_ATTEMPTS == 10
-
-
-def test_upper_bound_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, "10")
-    assert retry_config.get_provider_max_attempts() == 10
-
-
-def test_value_above_upper_bound_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, "11")
-    with pytest.raises(ValueError, match=rf"{ENV_VAR}.*1 and 10.*'11'"):
-        retry_config.get_provider_max_attempts()
-
-
-@pytest.mark.parametrize("value", ["0", "-2", "many", "2.5", "11", "1000"])
+@pytest.mark.parametrize("value", ["0", "-1", "-2", "many", "2.5", "5.0", "1000"])
 def test_invalid_value_is_rejected(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ENV_VAR, value)
     with pytest.raises(ValueError, match=ENV_VAR):
         retry_config.get_provider_max_attempts()
 
 
-def test_gemini_client_retries_transient_errors(
+def test_error_names_the_variable_the_range_and_the_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(ENV_VAR, "4")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(gemini_transcript.genai, "Client", _Recorder)
-
-    client = gemini_transcript.get_gemini_client()
-
-    retry_options = client.kwargs["http_options"].retry_options
-    assert client.kwargs["api_key"] == "test-key"
-    assert retry_options.attempts == 4
-    assert retry_options.initial_delay == gemini_transcript.GEMINI_RETRY_INITIAL_DELAY
-
-
-def test_voyage_client_retries_transient_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(ENV_VAR, "4")
-    monkeypatch.setattr(embed.voyageai, "Client", _Recorder)
-
-    client = embed.get_voyage_client()
-
-    # voyageai counts attempts, first call included, despite the name.
-    assert client.kwargs["max_retries"] == 4
-
-
-@pytest.mark.parametrize(
-    ("init", "client_class"),
-    [
-        (llm_openai.init_llm_openai, "OpenAI"),
-        (llm_openai.init_llm_openai_async, "AsyncOpenAI"),
-    ],
-)
-def test_openai_clients_retry_transient_errors(
-    init: Any, client_class: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(ENV_VAR, "4")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(llm_openai, client_class, _Recorder)
-
-    client = init()
-
-    # openai counts retries after the first call.
-    assert client.kwargs["max_retries"] == 3
+    monkeypatch.setenv(ENV_VAR, "11")
+    with pytest.raises(ValueError, match=rf"{ENV_VAR}.*1 and 10.*'11'"):
+        retry_config.get_provider_max_attempts()
 
 
 @pytest.mark.parametrize(
@@ -148,6 +98,19 @@ def test_invalid_budget_stops_client_creation(
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     with pytest.raises(ValueError, match=ENV_VAR):
         build_client()
+
+
+@pytest.mark.parametrize(
+    "init", [llm_openai.init_llm_openai, llm_openai.init_llm_openai_async]
+)
+def test_invalid_budget_beats_missing_openai_key(
+    init: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a key the helpers return None; a bad budget must still raise."""
+    monkeypatch.setenv(ENV_VAR, "many")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ValueError, match=ENV_VAR):
+        init()
 
 
 def _attempts_made(retrying: Any, error: Exception) -> int:
@@ -172,8 +135,9 @@ def _attempts_made(retrying: Any, error: Exception) -> int:
     return calls
 
 
+@pytest.mark.parametrize("attempts", [1, 4])
 def test_voyage_sdk_makes_exactly_the_budgeted_attempts(
-    monkeypatch: pytest.MonkeyPatch,
+    attempts: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Voyage's own retry loop stops after exactly the budgeted attempts.
 
@@ -182,44 +146,69 @@ def test_voyage_sdk_makes_exactly_the_budgeted_attempts(
     """
     from voyageai import error as voyage_error
 
-    monkeypatch.setenv(ENV_VAR, "4")
+    monkeypatch.setenv(ENV_VAR, str(attempts))
     monkeypatch.setenv("VOYAGE_API_KEY", "test-key")
 
     controller = embed.get_voyage_client()._make_retry_controller()
 
-    assert _attempts_made(controller, voyage_error.RateLimitError("slow down")) == 4
+    assert (
+        _attempts_made(controller, voyage_error.RateLimitError("slow down")) == attempts
+    )
 
 
-def test_gemini_sdk_makes_exactly_the_budgeted_attempts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Gemini's own retry loop stops after exactly the budgeted attempts.
+def _gemini_retry_controller(monkeypatch: pytest.MonkeyPatch, attempts: int) -> Any:
+    """Build the tenacity loop google-genai derives from our retry options.
 
     Pins private google-genai 1.59.0 internals (`_api_client.retry_args`);
     may need updating on upgrade.
     """
     import tenacity
-    from google.genai import _api_client, errors
+    from google.genai import _api_client
 
-    monkeypatch.setenv(ENV_VAR, "4")
+    monkeypatch.setenv(ENV_VAR, str(attempts))
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(gemini_transcript.genai, "Client", _Recorder)
     retry_options = (
         gemini_transcript.get_gemini_client().kwargs["http_options"].retry_options
     )
+    return tenacity.Retrying(**_api_client.retry_args(retry_options))
 
-    controller = tenacity.Retrying(**_api_client.retry_args(retry_options))
+
+@pytest.mark.parametrize("attempts", [1, 4])
+def test_gemini_sdk_makes_exactly_the_budgeted_attempts(
+    attempts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from google.genai import errors
+
+    controller = _gemini_retry_controller(monkeypatch, attempts)
     overloaded = errors.APIError(503, {"error": {"message": "overloaded"}})
 
-    assert _attempts_made(controller, overloaded) == 4
+    assert _attempts_made(controller, overloaded) == attempts
 
 
-def test_openai_sdk_keeps_the_retry_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, "4")
+def test_gemini_sdk_does_not_retry_a_server_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 504 means the request outlived X-Server-Timeout; resending repeats it."""
+    from google.genai import errors
+
+    controller = _gemini_retry_controller(monkeypatch, 4)
+    deadline = errors.APIError(504, {"error": {"message": "deadline exceeded"}})
+
+    assert _attempts_made(controller, deadline) == 1
+
+
+@pytest.mark.parametrize(("attempts", "retries"), [(1, 0), (4, 3), (10, 9)])
+def test_openai_sdk_keeps_the_retry_count(
+    attempts: int, retries: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SDK counts retries after the first call: attempts minus one."""
+    monkeypatch.setenv(ENV_VAR, str(attempts))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
 
     client = llm_openai.init_llm_openai()
 
-    # 3 retries after the first call: 4 attempts in all.
     assert client is not None
-    assert client.max_retries == 3
+    assert client.max_retries == retries
+    assert client.timeout.read == llm_openai.OPENAI_REQUEST_TIMEOUT_SECONDS
+    assert client.timeout.connect == llm_openai.OPENAI_CONNECT_TIMEOUT_SECONDS

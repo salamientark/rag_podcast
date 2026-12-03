@@ -23,12 +23,19 @@ from src.retry_config import get_provider_max_attempts
 # SDK's default 1s.
 GEMINI_RETRY_INITIAL_DELAY = 2.0
 
+# HTTP statuses the client retries: the SDK default list minus 504. A 504 is
+# the server giving up at the X-Server-Timeout deadline (see below), so the
+# same request would run into the same deadline on every attempt.
+GEMINI_RETRY_STATUS_CODES = (408, 429, 500, 502, 503)
+
 # Per-request timeout in milliseconds (the unit of HttpOptions.timeout). The
 # SDK hands it to httpx as one value for the connect, read, write and pool
-# phases, so it bounds a stalled phase, not the whole call, and sends it as
-# the X-Server-Timeout header. Without it httpx waits forever and a stalled
-# generate_content hangs the sequential pipeline. The resumable upload applies
-# it to each 8 MB chunk, so a large mp3 is not capped as a whole.
+# phases, and sends it as the X-Server-Timeout header, a server-side deadline
+# on the whole request. generate_content is not streamed: no byte comes back
+# until generation ends, so both limits cap the whole call. Without it httpx
+# waits forever and a stalled generate_content hangs the sequential pipeline.
+# The resumable upload applies it to each 8 MB chunk, so a large mp3 is not
+# capped as a whole.
 GEMINI_REQUEST_TIMEOUT_MS = 20 * 60 * 1000
 
 GEMINI_SYSTEM_INSTRUCTION = """You are an expert audio transcriber. Transcribe the following podcast audio.
@@ -56,14 +63,25 @@ GEMINI_SYSTEM_INSTRUCTION = """You are an expert audio transcriber. Transcribe t
 def get_gemini_client() -> genai.Client:
     """Get configured Gemini client.
 
-    The client retries only an APIError with HTTP status 408, 429, 500, 502,
-    503 or 504, up to PROVIDER_MAX_ATTEMPTS attempts in all (see
-    src.retry_config). Backoff starts at GEMINI_RETRY_INITIAL_DELAY, doubles
-    each attempt, is capped at 60s and gets up to 1s of jitter; Retry-After is
-    not honoured. A client timeout (GEMINI_REQUEST_TIMEOUT_MS) or a network
-    error (connection reset, read timeout) is not retried and fails the
-    episode at once. Only the failed request is repeated: an audio file
-    already uploaded is not sent again.
+    The client retries only an APIError with an HTTP status in
+    GEMINI_RETRY_STATUS_CODES (408, 429, 500, 502, 503), up to
+    PROVIDER_MAX_ATTEMPTS attempts in all (see src.retry_config). Backoff
+    starts at GEMINI_RETRY_INITIAL_DELAY, doubles each attempt, is capped at
+    60s and gets up to 1s of jitter; Retry-After is not honoured. With the
+    default 5 attempts the waits add up to about 30s, so the budget is a
+    count, not a duration: a rate limit that lasts a minute still fails.
+
+    Not retried, so the episode fails at once: a 504 (the server deadline set
+    by GEMINI_REQUEST_TIMEOUT_MS), a client timeout and a network error
+    (connection reset, read timeout).
+
+    These options cover the requests the SDK sends through its retry loop:
+    generate_content and the request that opens a file upload. The upload of
+    the audio bytes is outside it: the SDK resends an 8 MB chunk at most 3
+    times, and only when the response lacks its upload status header; a
+    timeout or a network error on a chunk fails the upload at once. Only the
+    failed request is repeated: an audio file already uploaded is not sent
+    again.
 
     Returns:
         Configured Gemini client
@@ -79,6 +97,7 @@ def get_gemini_client() -> genai.Client:
     retry_options = types.HttpRetryOptions(
         attempts=get_provider_max_attempts(),
         initial_delay=GEMINI_RETRY_INITIAL_DELAY,
+        http_status_codes=list(GEMINI_RETRY_STATUS_CODES),
     )
     return genai.Client(
         api_key=api_key,
@@ -100,6 +119,11 @@ def transcribe_with_gemini(
     Transcribes in the original spoken language (no translation).
     Uses episode description to help identify speakers by name.
 
+    Retries follow get_gemini_client: only an APIError with HTTP 408, 429,
+    500, 502 or 503 is retried, and generate_content is repeated without
+    uploading the audio again. A 504, a timeout, a network error or an empty
+    response fails the episode at once.
+
     Args:
         file_path: Path to audio file
         description: Episode description for speaker context
@@ -108,11 +132,6 @@ def transcribe_with_gemini(
 
     Returns:
         Dict with transcript text, formatted output, and metadata
-
-    Retries follow get_gemini_client: only an APIError with HTTP 408, 429 or
-    5xx (500, 502, 503, 504) is retried, and generate_content is repeated
-    without uploading the audio again. A timeout, a network error or an
-    empty response fails the episode at once.
 
     Raises:
         FileNotFoundError: If audio file not found
