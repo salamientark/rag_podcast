@@ -38,18 +38,18 @@ One file per subject in `tests/`, flat.
 | `test_database_queries.py`      | `db/database.py` queries, podcast lookup, pipeline episode selection (`memory_db`) |
 | `test_db_helpers.py`            | `validate_database_url`, stage order, constraints, date format            |
 | `test_episode_numbering.py`     | `ingestion/episode_numbering.py` + RSS sync numbering (SQLite in memory)  |
-| `test_gemini_client.py`         | Gemini client timeout and retry options, missing key, transcription uses the factory |
+| `test_gemini_client.py`         | Gemini client timeout, retry options and retried statuses (no 504), missing key, transcription uses the factory |
 | `test_local_storage.py`         | `storage/local.py` in a temporary directory                               |
 | `test_mcp_tools.py`             | The five MCP tools, key loading, service singleton, `/health`             |
 | `test_model_config.py`          | `model_config.py`: env override and defaults                              |
 | `test_naming.py`                | File names and slugs built from titles                                    |
-| `test_pipeline_orchestrator.py` | Stage selection and order in `run_pipeline`, stages stubbed; a bad `PROVIDER_MAX_ATTEMPTS` aborts before any episode update |
+| `test_pipeline_orchestrator.py` | Stage selection and order in `run_pipeline`, stages stubbed; a bad `PROVIDER_MAX_ATTEMPTS` aborts before any episode update; the CLI pre-check used before `--dry-run` |
 | `test_podcast_lookup.py`        | `mcp/podcast_lookup.py`, database read stubbed                            |
 | `test_point_ids.py`             | Deterministic Qdrant point ids                                            |
 | `test_postprocessors.py`        | Temporal sort of retrieved chunks                                         |
 | `test_provider_clients.py`      | Voyage and OpenAI client timeout and retry wiring, missing key returns `None`, cached OpenAI clients |
 | `test_query_service.py`         | `query/service.py` end to end on an in-memory Qdrant                      |
-| `test_retry_config.py`          | `retry_config.py`: default, blank, invalid, range; attempts wired into Gemini, Voyage, OpenAI clients; SDK attempt semantics |
+| `test_retry_config.py`          | `retry_config.py`: default, blank, invalid, range; a bad value stops every client factory; SDK attempt semantics at 1 and N attempts, Gemini 504 not retried |
 | `test_summary_stage.py`         | Summarization stage: transcript read through the resolver, stores stubbed |
 | `test_transcript_paths.py`      | Local path vs bucket URL resolution                                       |
 

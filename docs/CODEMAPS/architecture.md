@@ -47,11 +47,11 @@ RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) 
 | `src/db/`            | SQLAlchemy models, session, queries; Qdrant client and point ids  | logger                             |
 | `src/storage/`       | `BaseStorage`, `LocalStorage`, `CloudStorage` (S3), transcript path resolution | —                     |
 | `src/chunker/`       | Token counting (tiktoken), chunking (chonkie), Voyage limit check | —                                  |
-| `src/llm/`           | OpenAI clients, speaker-identification prompt                     | model_config                       |
+| `src/llm/`           | OpenAI clients, speaker-identification prompt                     | model_config, retry_config         |
 | `src/ingestion/`     | RSS parse and sync, episode numbering, audio download             | db, logger                         |
-| `src/transcription/` | Gemini transcription, OpenAI summary                              | db, storage, llm, model_config     |
-| `src/embedder/`      | Voyage embeddings, `.npy` cache, Qdrant upsert                    | db, chunker, transcription, model_config |
-| `src/pipeline/`      | Stage wrappers and orchestrator                                   | ingestion, transcription, embedder, storage, db |
+| `src/transcription/` | Gemini transcription, OpenAI summary                              | db, storage, llm, model_config, retry_config |
+| `src/embedder/`      | Voyage embeddings, `.npy` cache, Qdrant upsert                    | db, chunker, transcription, model_config, retry_config |
+| `src/pipeline/`      | Stage wrappers and orchestrator                                   | ingestion, transcription, embedder, storage, db, retry_config |
 | `src/query/`         | `PodcastQueryService`: Qdrant retrieval, Cohere rerank, temporal sort | model_config (LlamaIndex)      |
 | `src/mcp/`           | FastMCP server, JWT auth, five tools, podcast lookup              | query, db, storage                 |
 | `src/evaluation/`    | RAGAS dataset generation                                          | db, storage, chunker, query        |

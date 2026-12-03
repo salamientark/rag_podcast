@@ -52,7 +52,7 @@ Provider retries, optional, default in `src/retry_config.py`:
 
 | Variable                | Default | Meaning                                                                               |
 | ----------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `PROVIDER_MAX_ATTEMPTS` | `5`     | Attempts per Gemini, Voyage or OpenAI call, first call included; range 1 to 10, `1` disables retries; blank = default, anything else is a `ValueError` at pipeline start. Pipeline only: the MCP server ignores it |
+| `PROVIDER_MAX_ATTEMPTS` | `5`     | Attempts per Gemini, Voyage or OpenAI call, first call included; range 1 to 10, `1` disables retries; blank = default, anything else aborts the pipeline CLI (dry run included) and `run_pipeline` at start with a `ValueError`. A count, not a duration. Pipeline only: the MCP server ignores it |
 
 Pipeline client request timeouts (constants, not env): Gemini 20 min
 (`GEMINI_REQUEST_TIMEOUT_MS`, `src/transcription/gemini_transcript.py`),

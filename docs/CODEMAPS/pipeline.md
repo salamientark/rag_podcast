@@ -59,20 +59,31 @@ an empty list is a clean run.
   download or summary does not change the stage.
 - A transient provider error is retried inside the provider SDK with
   backoff, up to `PROVIDER_MAX_ATTEMPTS` attempts per call (default 5, range
-  1 to 10, `src/retry_config.py`). `run_pipeline` validates it once at the
-  start and aborts with `ValueError` before touching any episode (no `ERROR`).
-  - Gemini: HTTP 408, 429, 500, 502, 503, 504 only; backoff from 2 s,
-    doubling, capped at 60 s, with jitter. Timeouts and network errors fail
-    the episode at once. Request timeout 20 min.
-  - Voyage: HTTP 429, 502, 503, 504 and request timeout; not 500, not
-    connection errors. Request timeout 120 s.
+  1 to 10, `src/retry_config.py`). The CLI checks it before a run, dry or
+  real, and `run_pipeline` validates it once at the start and aborts with
+  `ValueError` before touching any episode (no `ERROR`). It is a number of
+  attempts, not a duration: with 5 attempts the backoff adds up to about
+  30 s (Gemini), 15 s (Voyage) or 8 s (OpenAI), so a rate limit that lasts a
+  minute still fails the call.
+  - Gemini: HTTP 408, 429, 500, 502, 503 only; backoff from 2 s, doubling,
+    capped at 60 s, with jitter. Request timeout 20 min, also sent to the
+    server as its deadline. A 504 (that deadline), a client timeout and a
+    network error fail the episode at once. The upload of the audio bytes is
+    outside this loop: the SDK resends a chunk at most 3 times and a timeout
+    or network error on a chunk fails the upload.
+  - Voyage: HTTP 429, 502, 503, 504 and request timeout; not 500. A failed
+    connection setup is retried twice by the HTTP adapter, outside the
+    budget; a connection error that survives it is not retried. Request
+    timeout 120 s.
   - OpenAI: connection errors, timeouts, 408, 409, 429, 5xx; honours
-    `retry-after`. Request timeout 300 s. A retry carries no idempotency key,
-    so a timeout after the server finished can bill a second generation.
-  - The episode fails for that run only once the attempts are spent: it gets
-    `ERROR`, and later runs skip it unless `--force`. There is no retry at
-    stage level: a non-retried error, or an empty Gemini response, fails the
-    episode at once.
+    `retry-after` up to 60 s. Request timeout 300 s (5 s to connect). A retry
+    carries no idempotency key, so a timeout after the server finished can
+    bill a second generation.
+  - Once the attempts are spent, a Gemini or Voyage failure sets `ERROR`
+    and later runs skip the episode unless `--force`; an OpenAI failure
+    only fails the summary and leaves the stage unchanged. There is no
+    retry at stage level: a non-retried error, or an empty Gemini response,
+    fails the episode at once.
 
 ## Episode numbers
 

@@ -58,9 +58,9 @@ All of these are in `src/pipeline/` or the stages it calls.
   then rename.
 - [ ] P8 (M) Any exception sets `ERROR`, including a provider outage, and
   `ERROR` episodes are skipped by later runs. Retry transient errors first.
-  Partly done: the Gemini and Voyage clients now have retry
-  (`PROVIDER_MAX_ATTEMPTS`) and a timeout, but an exhausted retry still sets
-  terminal `ERROR`, so this stays open; uploaded Gemini files are never
+  Partly done: the Gemini, Voyage and OpenAI clients now have retry
+  (`PROVIDER_MAX_ATTEMPTS`) and a timeout, but an exhausted Gemini or Voyage
+  retry still sets terminal `ERROR`, so this stays open; uploaded Gemini files are never
   deleted.
 - [ ] P9 (M) The embedding stage's "no transcript" skip is not counted in the
   run summary (`stages.py:527-532`).
