@@ -15,7 +15,21 @@ from google.genai import types
 
 from src.logger import log_function
 from src.model_config import get_transcription_model
+from src.retry_config import get_provider_max_attempts
 
+# Seconds before the first retry. The SDK (tenacity wait_exponential_jitter)
+# then doubles the delay, caps it at 60s and adds up to 1s of jitter; it does
+# not honour Retry-After. A "model overloaded" 503 rarely clears within the
+# SDK's default 1s.
+GEMINI_RETRY_INITIAL_DELAY = 2.0
+
+# Per-request timeout in milliseconds (the unit of HttpOptions.timeout). The
+# SDK hands it to httpx as one value for the connect, read, write and pool
+# phases, so it bounds a stalled phase, not the whole call, and sends it as
+# the X-Server-Timeout header. Without it httpx waits forever and a stalled
+# generate_content hangs the sequential pipeline. The resumable upload applies
+# it to each 8 MB chunk, so a large mp3 is not capped as a whole.
+GEMINI_REQUEST_TIMEOUT_MS = 20 * 60 * 1000
 
 GEMINI_SYSTEM_INSTRUCTION = """You are an expert audio transcriber. Transcribe the following podcast audio.
 
@@ -42,17 +56,37 @@ GEMINI_SYSTEM_INSTRUCTION = """You are an expert audio transcriber. Transcribe t
 def get_gemini_client() -> genai.Client:
     """Get configured Gemini client.
 
+    The client retries only an APIError with HTTP status 408, 429, 500, 502,
+    503 or 504, up to PROVIDER_MAX_ATTEMPTS attempts in all (see
+    src.retry_config). Backoff starts at GEMINI_RETRY_INITIAL_DELAY, doubles
+    each attempt, is capped at 60s and gets up to 1s of jitter; Retry-After is
+    not honoured. A client timeout (GEMINI_REQUEST_TIMEOUT_MS) or a network
+    error (connection reset, read timeout) is not retried and fails the
+    episode at once. Only the failed request is repeated: an audio file
+    already uploaded is not sent again.
+
     Returns:
         Configured Gemini client
 
     Raises:
-        ValueError: If GEMINI_API_KEY not found
+        ValueError: If GEMINI_API_KEY not found, or PROVIDER_MAX_ATTEMPTS is
+            invalid
     """
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("GEMINI_API_KEY not found in environment variables")
-    return genai.Client(api_key=api_key)
+    retry_options = types.HttpRetryOptions(
+        attempts=get_provider_max_attempts(),
+        initial_delay=GEMINI_RETRY_INITIAL_DELAY,
+    )
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=GEMINI_REQUEST_TIMEOUT_MS,
+            retry_options=retry_options,
+        ),
+    )
 
 
 @log_function(logger_name="transcript", log_args=True, log_execution_time=True)
@@ -75,10 +109,16 @@ def transcribe_with_gemini(
     Returns:
         Dict with transcript text, formatted output, and metadata
 
+    Retries follow get_gemini_client: only an APIError with HTTP 408, 429 or
+    5xx (500, 502, 503, 504) is retried, and generate_content is repeated
+    without uploading the audio again. A timeout, a network error or an
+    empty response fails the episode at once.
+
     Raises:
         FileNotFoundError: If audio file not found
         ValueError: If API key missing
-        Exception: If transcription fails
+        Exception: If transcription fails, including an empty response
+            (no text) and an error left once the retry budget is spent
     """
     logger = logging.getLogger("transcript")
     model = model or get_transcription_model()

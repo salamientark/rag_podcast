@@ -126,7 +126,7 @@ These are not "gotchas"; they are known runtime issues or inconsistencies that s
 
 1. **Import-time side effects**: `src/db/database.py` reads `BACKEND_URL` and builds the engine at import; `src/mcp/config.py` reads the JWT public key file at import; `src/query/config.py` calls `load_dotenv()` at import. Tests work around the first two in `tests/conftest.py` (placeholder URL, throwaway key); see `docs/CODEMAPS/testing.md`.
 2. **Global Settings conflicts**: query modules set `llama_index.core.Settings.*` globally; multiple instances can conflict.
-3. **No retry on provider errors**: a transient Gemini or Voyage error fails the episode for the run, and a failed transcription or embedding marks it `ERROR`.
+3. **Partial retry coverage**: the pipeline clients (Gemini, Voyage, OpenAI) retry transient errors through `src/retry_config.py` and now set a request timeout (Gemini 20 min, Voyage 120 s, OpenAI 300 s). Still debt: Gemini does not retry timeouts or network errors, Voyage does not retry HTTP 500 or connection errors (the episode fails at once), and the LlamaIndex Voyage embedder and Cohere reranker used by the MCP server keep library defaults. An episode whose attempts are spent is still marked `ERROR` on transcription or embedding.
 4. **`get_cloud_storage()` is not cached**, whatever its docstring says: every call builds a new boto3 client.
 
 Model names: every module reads them from `src/model_config.py`. Do not hardcode a model name elsewhere.
@@ -177,6 +177,9 @@ GEMINI_TRANSCRIPTION_MODEL=gemini-3-flash-preview
 OPENAI_SUMMARY_MODEL=gpt-5.2
 VOYAGE_EMBEDDING_MODEL=voyage-3.5   # changing it requires re-embedding everything
 COHERE_RERANK_MODEL=rerank-v3.5
+
+# Provider retries (optional, default in src/retry_config.py)
+PROVIDER_MAX_ATTEMPTS=5   # attempts per Gemini / Voyage / OpenAI call, first included; 1-10, blank = 5, else ValueError at pipeline start; pipeline only
 ```
 
 The full table, with which runtime needs which variable:

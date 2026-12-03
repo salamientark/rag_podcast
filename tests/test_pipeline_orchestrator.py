@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from src import retry_config
 from src.db import ProcessingStage
 from src.pipeline import orchestrator
 from src.pipeline.orchestrator import get_last_requested_stage, run_pipeline
@@ -36,6 +37,9 @@ def test_last_requested_stage_of_unknown_names_is_none() -> None:
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Replace every stage with a recorder; no database, no network."""
     recorded: list[str] = []
+    # Keep a developer's local .env out of the retry budget check.
+    monkeypatch.setattr(retry_config, "load_dotenv", lambda: False)
+    monkeypatch.delenv("PROVIDER_MAX_ATTEMPTS", raising=False)
 
     def stage(name: str, failed: list[dict[str, Any]] | None = None):
         def run(episodes: list[dict[str, Any]], *args: Any, **kwargs: Any):
@@ -115,3 +119,31 @@ def test_failures_of_a_stage_are_returned(
 def test_missing_podcast_id_is_refused(calls: list[str]) -> None:
     with pytest.raises(ValueError, match="podcast_id must be provided"):
         asyncio.run(run_pipeline())
+
+
+@pytest.mark.parametrize("value", ["many", "0", "11"])
+def test_bad_retry_budget_aborts_before_any_stage_or_episode_update(
+    value: str, calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bad PROVIDER_MAX_ATTEMPTS must stop the run, not mark episodes ERROR."""
+    selected: list[Any] = []
+    monkeypatch.setattr(
+        orchestrator, "filter_episode", lambda *args: selected.append(args) or []
+    )
+    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", value)
+
+    with pytest.raises(ValueError, match="PROVIDER_MAX_ATTEMPTS"):
+        asyncio.run(run_pipeline(podcast_id=1, feed_url="https://feed"))
+
+    assert calls == []
+    assert selected == []
+
+
+def test_valid_retry_budget_lets_the_run_proceed(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", "10")
+
+    asyncio.run(run_pipeline(podcast_id=1, stages=["embed"]))
+
+    assert calls == ["embed"]

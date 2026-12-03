@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-01 | Files scanned: 12 (src/pipeline, src/ingestion, src/transcription, src/embedder) | Token estimate: ~1000 -->
+<!-- Generated: 2026-12-03 | Files scanned: 16 (src/pipeline, src/ingestion, src/transcription, src/embedder) | Token estimate: ~1000 -->
 
 # Pipeline
 
@@ -57,8 +57,22 @@ an empty list is a clean run.
   list; the next stage only sees the survivors.
 - A failed transcription or embedding sets `ERROR` on the episode. A failed
   download or summary does not change the stage.
-- No retry anywhere: a transient provider error (Gemini `503`, Voyage rate
-  limit) fails the episode for that run.
+- A transient provider error is retried inside the provider SDK with
+  backoff, up to `PROVIDER_MAX_ATTEMPTS` attempts per call (default 5, range
+  1 to 10, `src/retry_config.py`). `run_pipeline` validates it once at the
+  start and aborts with `ValueError` before touching any episode (no `ERROR`).
+  - Gemini: HTTP 408, 429, 500, 502, 503, 504 only; backoff from 2 s,
+    doubling, capped at 60 s, with jitter. Timeouts and network errors fail
+    the episode at once. Request timeout 20 min.
+  - Voyage: HTTP 429, 502, 503, 504 and request timeout; not 500, not
+    connection errors. Request timeout 120 s.
+  - OpenAI: connection errors, timeouts, 408, 409, 429, 5xx; honours
+    `retry-after`. Request timeout 300 s. A retry carries no idempotency key,
+    so a timeout after the server finished can bill a second generation.
+  - The episode fails for that run only once the attempts are spent: it gets
+    `ERROR`, and later runs skip it unless `--force`. There is no retry at
+    stage level: a non-retried error, or an empty Gemini response, fails the
+    episode at once.
 
 ## Episode numbers
 

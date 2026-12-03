@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any
 
 from src.logger import log_function
 from src.db import ProcessingStage, get_db_session, Episode
+from src.retry_config import get_provider_max_attempts
 from .stages import (
     run_sync_stage,
     run_download_stage,
@@ -167,6 +168,14 @@ async def run_pipeline(
         if podcast_id is None:
             logger.error("podcast_id must be provided")
             raise ValueError("podcast_id must be provided")
+
+        # Check the retry budget once, before any DB write: a bad value raised
+        # per episode would mark every episode ERROR, which is terminal.
+        try:
+            get_provider_max_attempts()
+        except ValueError as e:
+            logger.error(f"Invalid retry configuration, aborting run: {e}")
+            raise
 
         logger.info(f"Processing podcast: {podcast_name} (id={podcast_id})")
 

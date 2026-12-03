@@ -26,7 +26,7 @@ This module provides LLM integration for the RAG podcast system. Currently focus
 ### Initialization Pattern
 
 ```python
-client = init_llm_openai()  # Returns None on failure
+client = init_llm_openai()  # None on missing key or client build failure; ValueError on invalid PROVIDER_MAX_ATTEMPTS
 if client:
     # Use client
 else:
@@ -39,11 +39,11 @@ Requires `OPENAI_API_KEY` in environment variables. Uses `dotenv` to load from `
 
 ## Gotchas
 
-1. **Silent Failures**: `init_llm_openai()` prints errors but returns `None`. Always check for `None` before use.
+1. **Silent Failures**: `init_llm_openai()` prints errors but returns `None` (missing key, client build failure). Always check for `None` before use. An invalid `PROVIDER_MAX_ATTEMPTS` is the exception: it raises `ValueError` (same for `init_llm_openai_async()`).
 
 2. **Hardcoded Host Name**: Speaker identification prompt assumes host is named "Patrick". Modify for different podcasts.
 
-3. **No Retry Logic**: No retry on transient errors. Network issues result in `None`.
+3. **Retries live in the SDK**: both clients are built with `max_retries` from `src/retry_config.py` (`PROVIDER_MAX_ATTEMPTS` minus one). The SDK retries connection errors, timeouts, 408, 409, 429 and 5xx, and honours `retry-after`. Request timeout is 300 s (`OPENAI_REQUEST_TIMEOUT_SECONDS`). A retry carries no idempotency key: a timeout after the server finished can bill a second generation. Do not wrap calls in another retry loop.
 
 4. **Missing Base Classes**: README references non-existent `base.py` and `LLMProvider` abstract class.
 

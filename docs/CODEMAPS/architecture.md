@@ -1,8 +1,8 @@
-<!-- Generated: 2026-12-01 | Files scanned: 49 (src/**/*.py) | Token estimate: ~1100 -->
+<!-- Generated: 2026-12-03 | Files scanned: 54 (src/**/*.py) | Token estimate: ~1100 -->
 
 # Architecture
 
-French-language podcast RAG. Python 3.13 backend (`src/`, 49 files, ~8.4k
+French-language podcast RAG. Python 3.13 backend (`src/`, 54 files, ~9.0k
 lines) plus a Next.js chat frontend (`ui/`). Contracts: `src/CLAUDE.md`.
 
 ## Two runtimes, three stores
@@ -42,6 +42,7 @@ RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) 
 | Module               | Does                                                              | Depends on                         |
 | -------------------- | ----------------------------------------------------------------- | ---------------------------------- |
 | `src/model_config.py` | Model names from env vars, one getter per model                  | —                                  |
+| `src/retry_config.py` | Attempts per provider call (`PROVIDER_MAX_ATTEMPTS`)             | —                                  |
 | `src/logger/`        | `setup_logging`, `log_function` decorator                         | —                                  |
 | `src/db/`            | SQLAlchemy models, session, queries; Qdrant client and point ids  | logger                             |
 | `src/storage/`       | `BaseStorage`, `LocalStorage`, `CloudStorage` (S3), transcript path resolution | —                     |
