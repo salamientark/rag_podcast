@@ -121,7 +121,7 @@ def test_missing_podcast_id_is_refused(calls: list[str]) -> None:
         asyncio.run(run_pipeline())
 
 
-@pytest.mark.parametrize("value", ["many", "0", "11"])
+@pytest.mark.parametrize("value", ["many", "0", "-1", "11"])
 def test_bad_retry_budget_aborts_before_any_stage_or_episode_update(
     value: str, calls: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -147,3 +147,29 @@ def test_valid_retry_budget_lets_the_run_proceed(
     asyncio.run(run_pipeline(podcast_id=1, stages=["embed"]))
 
     assert calls == ["embed"]
+
+
+def test_cli_retry_check_accepts_default_and_valid_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.pipeline.__main__ import check_retry_budget
+
+    monkeypatch.setattr(retry_config, "load_dotenv", lambda: False)
+    monkeypatch.delenv("PROVIDER_MAX_ATTEMPTS", raising=False)
+    assert check_retry_budget() is None
+    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", "3")
+    assert check_retry_budget() is None
+
+
+@pytest.mark.parametrize("value", ["many", "0", "-1", "11"])
+def test_cli_retry_check_reports_a_bad_value(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI runs this before --dry-run exits, so a dry run catches it too."""
+    from src.pipeline.__main__ import check_retry_budget
+
+    monkeypatch.setattr(retry_config, "load_dotenv", lambda: False)
+    monkeypatch.setenv("PROVIDER_MAX_ATTEMPTS", value)
+    message = check_retry_budget()
+    assert message is not None
+    assert "PROVIDER_MAX_ATTEMPTS" in message

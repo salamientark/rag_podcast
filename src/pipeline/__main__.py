@@ -42,7 +42,24 @@ from src.db.database import (
     get_all_podcasts,
 )
 from src.db.models import Episode, ProcessingStage, Podcast
+from src.retry_config import get_provider_max_attempts
 from .orchestrator import run_pipeline
+
+
+def check_retry_budget() -> Optional[str]:
+    """Check PROVIDER_MAX_ATTEMPTS before the run, dry or real.
+
+    `run_pipeline` validates it too, but a dry run exits before reaching it
+    and would report success for a value the real run rejects.
+
+    Returns:
+        The error message when the value is invalid, None otherwise.
+    """
+    try:
+        get_provider_max_attempts()
+    except ValueError as e:
+        return str(e)
+    return None
 
 
 def validate_stages(stage_names: List[str]) -> tuple[List[ProcessingStage], List[str]]:
@@ -408,6 +425,12 @@ async def main():
             )
             sys.exit(1)
         args.stages = stage_names  # Store validated stage names
+
+    retry_error = check_retry_budget()
+    if retry_error:
+        logger.error(f"Invalid retry configuration: {retry_error}")
+        print(f"✗ Error: {retry_error}", file=sys.stderr)
+        sys.exit(1)
 
     # Dry run mode - show what would happen
     if args.dry_run:
