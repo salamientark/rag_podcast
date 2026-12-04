@@ -82,10 +82,12 @@ def get_query_service() -> PodcastQueryService:
 
 @mcp.custom_route(HEALTH_PATH, methods=["GET"])
 async def health_check(request: Request):
-    """Health check endpoint for monitoring."""
+    """Liveness: the process answers. The stores are probed by /health/ready."""
     return JSONResponse({"status": "ok"})
 
 
+# Registers GET /health/ready on the server, like the tools below.
+from . import health  # noqa: E402,F401
 from .tools import (  # noqa: E402,F401
     ask_podcast,
     get_episode_info,

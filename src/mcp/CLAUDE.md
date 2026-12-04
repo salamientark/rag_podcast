@@ -29,6 +29,17 @@ Core configuration and dependency injection.
 - **`config`**: Global QueryConfig instance
 - **`get_query_service()`**: Lazy-initializes singleton PodcastQueryService
 
+### `health.py`
+
+`GET /health/ready`: probes Postgres (`SELECT 1`) and Qdrant (the collection
+exists), 5 s each, and answers 200 or 503. `GET /health` in `config.py` stays
+a liveness check with no dependency, because Fly routes on it.
+
+### `observability.py`
+
+`init_sentry(dsn, environment)`, called from `server.py` under `__main__`,
+never at import. Without `SENTRY_DSN` it does nothing.
+
 ### `prompts.py`
 
 French-language system prompt for the MCP server.
@@ -81,6 +92,33 @@ The server is built with `mask_error_details=True`: an exception a tool lets
 through reaches the client as `Error calling tool '<name>'`, without its text.
 Database and provider errors carry hosts and SQL. A message meant for the
 client is returned as the tool result, or raised as a `ToolError`.
+
+### The readiness route is public
+
+`/health/ready` has no auth, like `/health`. Its answer holds check names and
+`ok` / `error`, never an exception text (hosts, URLs): that goes to the logs.
+The result is cached (30 s, 5 s for a failure) and the probe survives a
+dropped connection, so the route cannot be used to load the stores. Each
+check runs in a daemon thread of its own and is not started again while an
+earlier run is stuck: a hung store costs one thread, never one from the event
+loop's default pool, and does not hold the process at shutdown. Keep these
+properties when adding a check.
+
+### Errors reach Sentry through the logs
+
+Tools catch their exceptions and log them at ERROR; `init_sentry` adds
+Sentry's logging integration (off by default in sentry-sdk 3) to report those
+records. A tool that swallows an error without
+logging it is invisible in production. Events carry the exception and its stack only:
+`DATA_COLLECTION` in `observability.py` turns off everything else the SDK
+collects by default (frame variables, MCP inputs and outputs, headers, bodies,
+SQL parameters), and no log line or breadcrumb is sent. `scrub_event` then
+redacts the exception text and any log message built with an f-string, which
+quote hosts, URLs and SQL: an event says where it failed, `fly logs` says why.
+Log with arguments (`logger.error("... %s", name)`) to keep the template
+readable in Sentry. Tracing is off through `traces_sampler`, not a sample
+rate: a rate is overridden by a `sentry-trace` header any caller can send,
+and spans (store hosts, SQL) do not pass through `scrub_event`.
 
 ### Tool naming consistency
 

@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 54 (src/**/*.py) | Token estimate: ~1100 -->
+<!-- Generated: 2026-12-04 | Files scanned: 57 (src/**/*.py) | Token estimate: ~1100 -->
 
 # Architecture
 
@@ -66,7 +66,12 @@ Leaves of the import graph (import nothing from `src`): `chunker`, `storage`,
   (RS256, issuer `urn:notpatrick:client`, audience `urn:notpatrick:server`),
   then imports the tools. `get_query_service()` builds the query service on
   first use.
-- `GET /health` is unauthenticated (Fly and Docker health checks).
+- `GET /health` is unauthenticated (Fly and Docker health checks): liveness
+  only. `GET /health/ready` (`health.py`), also unauthenticated, probes
+  Postgres and Qdrant: 200 or 503, result cached 30 s (5 s for a failure), no error text in the
+  answer. Called by the deploy and monitor workflows.
+- `observability.py`: `init_sentry()`, called by `server.py` at start; a no-op
+  without `SENTRY_DSN`.
 - Tools (`src/mcp/tools/`): `list_podcasts`, `ask_podcast`, `list_episodes`,
   `get_episode_info`, `get_episode_summary`. Every tool that takes a `podcast`
   resolves it through `podcast_lookup.resolve_podcast`.

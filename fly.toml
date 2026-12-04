@@ -4,9 +4,10 @@
 #
 # Runtime secrets are set with `fly secrets set`, not here:
 #   PUBLIC_KEY_PEM, BACKEND_URL, QDRANT_URL, QDRANT_API_KEY,
-#   QDRANT_COLLECTION_NAME, VOYAGE_API_KEY, COHERE_API_KEY, ANTHROPIC_API_KEY,
+#   QDRANT_COLLECTION_NAME, VOYAGE_API_KEY, COHERE_API_KEY,
 #   BUCKET_ENDPOINT, BUCKET_KEY_ID, BUCKET_ACCESS_KEY, BUCKET_NAME, BUCKET_REGION
-#   Optional: BUCKET_LEGACY_NAMES (former bucket names, see .env.example)
+#   Optional: BUCKET_LEGACY_NAMES (former bucket names, see .env.example),
+#   SENTRY_DSN (error reporting, off when unset)
 #
 # See https://fly.io/docs/reference/configuration/
 
@@ -35,6 +36,8 @@ primary_region = 'cdg'
     hard_limit = 100
     soft_limit = 80
 
+  # Liveness only, so a cold start stays fast. The stores are probed by
+  # GET /health/ready, called by the deploy and monitor workflows.
   [[http_service.checks]]
     interval = '30s'
     timeout = '10s'

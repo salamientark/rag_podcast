@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 20 (tests/*.py, no __init__), coverage not re-run | Token estimate: ~950 -->
+<!-- Generated: 2026-12-04 | Files scanned: 23 (tests/*.py, no __init__), coverage not re-run | Token estimate: ~950 -->
 
 # Testing
 
@@ -40,6 +40,8 @@ One file per subject in `tests/`, flat.
 | `test_episode_numbering.py`     | `ingestion/episode_numbering.py` + RSS sync numbering (SQLite in memory)  |
 | `test_gemini_client.py`         | Gemini client timeout, retry options and retried statuses (no 504), missing key, transcription uses the factory |
 | `test_local_storage.py`         | `storage/local.py` in a temporary directory                               |
+| `test_mcp_health.py`            | `/health/ready`: check outcomes, timeout, cache, no error text in the answer |
+| `test_mcp_observability.py`     | `init_sentry`: off without a DSN; with the real SDK, a logged error becomes one event without the question or the error text; `scrub_event` |
 | `test_mcp_tools.py`             | The five MCP tools, key loading, service singleton, `/health`             |
 | `test_model_config.py`          | `model_config.py`: env override and defaults                              |
 | `test_naming.py`                | File names and slugs built from titles                                    |
