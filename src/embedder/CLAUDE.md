@@ -17,6 +17,9 @@ This documentation is review-oriented: it defines the payload and caching contra
 
   The model comes from `get_embedding_model()` in `src/model_config.py` (`VOYAGE_EMBEDDING_MODEL`, default `voyage-3.5`), the same source the query config uses. It must have an entry in `VOYAGE_LIMITS` (`src/chunker/token_counter.py`).
 
+- `get_voyage_client()`  
+  Builds the Voyage client `embed_text` uses: 120 s request timeout and the retry budget of `src/retry_config.py` (HTTP 429, 502, 503, 504 and timeouts; not 500). Raises `ValueError` on an invalid `PROVIDER_MAX_ATTEMPTS`.
+
 - `process_episode_embedding(input_file, episode_uuid, collection_name, dimensions)`  
   Main processing function implementing **3-tier caching**:
   1. Check Qdrant DB first → if found, save to local file (if missing) + update SQL stage

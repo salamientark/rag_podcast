@@ -8,6 +8,7 @@ import voyageai
 
 from src.logger import log_function
 from src.model_config import get_embedding_model
+from src.retry_config import get_provider_max_attempts
 from src.db.database import get_db_session, update_episode_in_db
 from src.db.qdrant_client import (
     get_qdrant_client,
@@ -21,6 +22,10 @@ from src.chunker import chunk_long_text
 
 
 MAX_TOKEN_PER_CHUNK = 4000
+# Seconds per attempt (voyageai `timeout`, passed to requests). Without it the
+# SDK default applies, and a timeout is retried, so a hung call would last
+# attempts x default.
+VOYAGE_REQUEST_TIMEOUT_SECONDS = 120
 DEFAULT_EMBEDDING_OUTPUT_DIR = Path("data/embeddings")
 
 
@@ -39,6 +44,36 @@ def format_publication_date(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.isoformat()
+
+
+def get_voyage_client() -> voyageai.Client:
+    """Get a Voyage AI client that retries transient errors.
+
+    The client reads VOYAGE_API_KEY from the environment. It retries HTTP 429,
+    502, 503, 504 and a request timeout with exponential backoff, up to
+    PROVIDER_MAX_ATTEMPTS attempts (see src.retry_config). Backoff starts at
+    1 s, doubles and is capped at 16 s: about 15 s in all with the default 5
+    attempts, so a rate limit that lasts a minute still fails. It does not
+    retry HTTP 500, nor a connection error once the HTTP layer gives up:
+    below this loop, the SDK's requests adapter retries a failed connection
+    setup twice per attempt, without backoff and outside the budget.
+
+    Each attempt uses VOYAGE_REQUEST_TIMEOUT_SECONDS as its requests timeout:
+    the limit to connect and between two received bytes, not a cap on the
+    whole request. One call lasts about attempts times that timeout plus
+    backoff when the server goes silent.
+
+    Returns:
+        Configured Voyage AI client.
+
+    Raises:
+        ValueError: If PROVIDER_MAX_ATTEMPTS is invalid.
+    """
+    # voyageai stops after `max_retries` attempts, first call included.
+    return voyageai.Client(  # type: ignore
+        max_retries=get_provider_max_attempts(),
+        timeout=VOYAGE_REQUEST_TIMEOUT_SECONDS,
+    )
 
 
 @log_function(logger_name="embedder", log_args=False, log_execution_time=True)
@@ -70,7 +105,7 @@ def embed_text(text: str | list[str], dimensions: int = 1024) -> Any:
     # Automatically look for VOYAGE_API_KEY env variable
     try:
         # Create embedding client
-        vo = voyageai.Client()  # type: ignore
+        vo = get_voyage_client()
 
         # Ensure text is a list for API compatibility
         texts_to_embed = [text] if isinstance(text, str) else text
