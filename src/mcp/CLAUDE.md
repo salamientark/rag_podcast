@@ -110,8 +110,11 @@ records. A tool that swallows an error without
 logging it is invisible in production. Events carry the exception and its stack only:
 `DATA_COLLECTION` in `observability.py` turns off everything else the SDK
 collects by default (frame variables, MCP inputs and outputs, headers, bodies,
-SQL parameters), and no log line or breadcrumb is sent. The exception text
-itself is sent, so keep user input out of error messages. Tracing is off.
+SQL parameters), and no log line or breadcrumb is sent. `scrub_event` then
+redacts the exception text and any log message built with an f-string, which
+quote hosts, URLs and SQL: an event says where it failed, `fly logs` says why.
+Log with arguments (`logger.error("... %s", name)`) to keep the template
+readable in Sentry. Tracing is off.
 
 ### Tool naming consistency
 

@@ -15,6 +15,7 @@ import sentry_sdk
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 DEFAULT_ENVIRONMENT = "production"
+REDACTED = "[redacted]"
 
 # What an event may carry besides the exception and its stack. The SDK
 # collects all of this by default; here it would be the questions asked, the
@@ -35,6 +36,41 @@ DATA_COLLECTION: Mapping[str, Any] = MappingProxyType(
 )
 
 logger = logging.getLogger(__name__)
+
+
+def scrub_event(event: Mapping[str, Any], hint: Mapping[str, Any]) -> dict[str, Any]:
+    """Remove from an event the text an error was raised or logged with.
+
+    Database and provider errors quote hosts, connection URLs, SQL and
+    sometimes the user's input. What is left tells where the failure is: the
+    exception type, the stack, the logger and, for a log call with arguments,
+    its template. The text itself stays in the server logs.
+
+    Args:
+        event: The event Sentry is about to send.
+        hint: Unused; part of the `before_send` signature.
+
+    Returns:
+        A copy of the event without exception text, log arguments or extras.
+    """
+    scrubbed = {key: value for key, value in event.items() if key != "extra"}
+    exception = event.get("exception")
+    if exception:
+        scrubbed["exception"] = {
+            **exception,
+            "values": [
+                {**value, "value": REDACTED} for value in exception.get("values", [])
+            ],
+        }
+    logentry = event.get("logentry")
+    if logentry:
+        # Without arguments the message was built before the call (an
+        # f-string): data and wording cannot be told apart.
+        has_template = bool(logentry.get("params"))
+        scrubbed["logentry"] = {
+            "message": logentry.get("message") if has_template else REDACTED
+        }
+    return scrubbed
 
 
 def init_sentry(dsn: str | None, environment: str | None = None) -> bool:
@@ -64,6 +100,7 @@ def init_sentry(dsn: str | None, environment: str | None = None) -> bool:
             )
         ],
         max_breadcrumbs=0,
+        before_send=scrub_event,
         # Errors only: no performance tracing.
         traces_sample_rate=0.0,
     )
