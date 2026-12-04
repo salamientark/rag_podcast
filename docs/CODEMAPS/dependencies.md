@@ -62,8 +62,19 @@ OpenAI 300 s (`OPENAI_REQUEST_TIMEOUT_SECONDS`, `src/llm/openai.py`).
 In `.env.example` but read by no code in `src/`: `DATABASE_URL` (SQLite era),
 `FEED_URL` (feeds are now rows of `podcasts`), `LANGFUSE_*`.
 
-The UI has its own template: `ui/.env.example` (`FRONTEND_URL`,
-`MCP_SERVER_URL`, `MCP_PRIVATE_KEY`, `AUTH_*`, ...).
+The UI has its own template, `ui/.env.example`:
+
+| Variable              | Default                            | Read by                     |
+| --------------------- | ---------------------------------- | --------------------------- |
+| `PODCAST_DATA_SOURCE` | `fixtures`                         | `ui/lib/podcast/data.ts` (`fixtures` or `mcp`) |
+| `MCP_SERVER_URL`      | none (required when `mcp`)         | `ui/lib/mcp/client.ts`      |
+| `MCP_PRIVATE_KEY`     | none (required when `mcp`)         | `ui/lib/mcp/auth.ts`, base64 PKCS8 PEM |
+| `SITE_NAME`           | `Podcasts`                         | `ui/lib/site-config.ts`     |
+| `SITE_TAGLINE`        | `Posez vos questions aux podcasts` | `ui/lib/site-config.ts`     |
+| `SITE_ACCENT_COLOR`   | `#e11d48`                          | `ui/lib/site-config.ts`, hex only |
+
+`ANSWER_MODEL`, `FOLLOWUP_MODEL` and the provider API keys are listed in the
+template for the answer route, which is not built yet.
 
 ## Python packages (`pyproject.toml`, managed by `uv`)
 

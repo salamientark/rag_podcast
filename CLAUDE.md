@@ -35,8 +35,9 @@ Update rules: `docs/CODEMAPS/README.md`.
   (`python -m src.pipeline`, run by hand, writes Postgres, Qdrant and the
   bucket) and the MCP server (`python -m src.mcp.server`, deployed on Fly.io,
   read-only over the same three stores).
-- **`ui/`** — Next.js chat frontend. It talks to the MCP server and has its
-  own database; it never imports from `src/`.
+- **`ui/`** — Next.js frontend (episode pages and player). Stateless: no
+  login and no database. It talks to the MCP server and never imports from
+  `src/`.
 - **`scripts/`** — one-off operator tools (migration, reprocessing, RAGAS
   evaluation). Not imported by `src/`, not shipped in the image.
 - **`alembic/`** — schema migrations for the backend Postgres.

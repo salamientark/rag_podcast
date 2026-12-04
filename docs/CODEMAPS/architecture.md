@@ -2,8 +2,8 @@
 
 # Architecture
 
-French-language podcast RAG. Python 3.13 backend (`src/`, 54 files, ~9.0k
-lines) plus a Next.js chat frontend (`ui/`). Contracts: `src/CLAUDE.md`.
+French-language podcast RAG. Python 3.13 backend (`src/`, 55 files, ~9.3k
+lines) plus a Next.js frontend (`ui/`). Contracts: `src/CLAUDE.md`.
 
 ## Two runtimes, three stores
 
@@ -22,8 +22,8 @@ RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) 
   operator's machine. Map: `pipeline.md`.
 - **MCP server**: read-only over the same stores. Retrieval and reranking
   only; the answer is written by the client's model.
-- **UI**: separate app with its own database. Reaches the backend only through
-  the MCP server.
+- **UI**: separate stateless app. Reaches the backend only through the MCP
+  server.
 
 ## Entry points
 
@@ -84,5 +84,8 @@ dimensions 1024).
 
 ## Frontend (`ui/`)
 
-Next.js App Router, Tailwind, Biome, NextAuth, own Postgres. 174 tracked
-files. Vercel deploy is switched off in `deploy.yml`. Details: `ui/CLAUDE.md`.
+Next.js App Router, Tailwind, shadcn, Biome, Vitest. Stateless: no login, no
+database. Podcast list, episode list, episode page (summary, transcript) and a
+player shared by all pages. Reads fixtures or the MCP server
+(`PODCAST_DATA_SOURCE`). Vercel deploy is switched off in `deploy.yml`.
+Details: `ui/CLAUDE.md`.

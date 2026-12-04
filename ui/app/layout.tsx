@@ -1,87 +1,44 @@
-import { Toaster } from 'sonner';
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
-import { ThemeProvider } from '@/components/theme-provider';
-
+import { Geist } from 'next/font/google';
+import type { CSSProperties, ReactNode } from 'react';
 import './globals.css';
-import { SessionProvider } from 'next-auth/react';
-import CookieConsent from '@/components/cookie-consent';
+import { SiteHeader } from '@/components/layout/site-header';
+import { PlayerBar } from '@/components/player/player-bar';
+import { AudioPlayerProvider } from '@/components/ui/audio-player';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { getSiteConfig } from '@/lib/site-config';
 
-export const metadata: Metadata = {
-  metadataBase: new URL('https://chat.vercel.ai'),
-  title: 'Podcast AI',
-  description: 'Podcast AI – An AI assistant for your favorite podcast.',
-};
+// shadcn's globals.css reads the font from --font-sans.
+const geist = Geist({ variable: '--font-sans', subsets: ['latin'] });
 
-export const viewport = {
-  maximumScale: 1, // Disable auto-zoom on mobile Safari
-};
+export function generateMetadata(): Metadata {
+  const site = getSiteConfig();
+  return {
+    title: { default: site.name, template: `%s · ${site.name}` },
+    description: site.tagline,
+  };
+}
 
-const geist = Geist({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-geist',
-});
+export default function RootLayout({ children }: { children: ReactNode }) {
+  const site = getSiteConfig();
+  const brand = {
+    '--brand': site.accentColor,
+    '--brand-foreground': site.accentForeground,
+  } as CSSProperties;
 
-const geistMono = Geist_Mono({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-geist-mono',
-});
-
-const LIGHT_THEME_COLOR = 'hsl(0 0% 100%)';
-const DARK_THEME_COLOR = 'hsl(240deg 10% 3.92%)';
-const THEME_COLOR_SCRIPT = `\
-(function() {
-  var html = document.documentElement;
-  var meta = document.querySelector('meta[name="theme-color"]');
-  if (!meta) {
-    meta = document.createElement('meta');
-    meta.setAttribute('name', 'theme-color');
-    document.head.appendChild(meta);
-  }
-  function updateThemeColor() {
-    var isDark = html.classList.contains('dark');
-    meta.setAttribute('content', isDark ? '${DARK_THEME_COLOR}' : '${LIGHT_THEME_COLOR}');
-  }
-  var observer = new MutationObserver(updateThemeColor);
-  observer.observe(html, { attributes: true, attributeFilter: ['class'] });
-  updateThemeColor();
-})();`;
-
-export default async function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
   return (
-    <html
-      lang="en"
-      // `next-themes` injects an extra classname to the body element to avoid
-      // visual flicker before hydration. Hence the `suppressHydrationWarning`
-      // prop is necessary to avoid the React hydration mismatch warning.
-      // https://github.com/pacocoursey/next-themes?tab=readme-ov-file#with-app
-      suppressHydrationWarning
-      className={`${geist.variable} ${geistMono.variable}`}
-    >
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: THEME_COLOR_SCRIPT,
-          }}
-        />
-      </head>
-      <body className="antialiased">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <Toaster position="top-center" />
-          <SessionProvider>{children}</SessionProvider>
-        </ThemeProvider>
-        <CookieConsent variant="small" />
+    <html lang="fr" className={`${geist.variable} antialiased`} style={brand}>
+      <body className="min-h-screen bg-background font-sans text-foreground">
+        <TooltipProvider>
+          {/* One provider above the pages: audio keeps playing across navigation. */}
+          <AudioPlayerProvider>
+            <SiteHeader name={site.name} tagline={site.tagline} />
+            <div className="mx-auto w-full max-w-3xl px-4 pt-8 pb-40 sm:px-6 sm:pt-10">
+              {children}
+            </div>
+            <PlayerBar />
+          </AudioPlayerProvider>
+        </TooltipProvider>
       </body>
     </html>
   );
