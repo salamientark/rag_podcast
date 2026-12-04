@@ -1,14 +1,24 @@
+import 'server-only';
 import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import { createAuthToken } from './auth';
 
-/** The tool ran and answered with an error (unknown podcast, bad argument…). */
+/**
+ * What FastMCP sends in place of an unhandled exception when the server runs
+ * with `mask_error_details`: the tool crashed, it did not refuse the request.
+ */
+const MASKED_CRASH = /^Error calling tool\b/;
+
+/** The tool answered with an error (unknown podcast, bad argument, crash…). */
 export class McpToolError extends Error {
   readonly tool: string;
+  /** True when the server hid an unhandled exception behind its generic text. */
+  readonly crashed: boolean;
 
   constructor(tool: string, message: string) {
     super(`MCP tool ${tool} failed: ${message}`);
     this.name = 'McpToolError';
     this.tool = tool;
+    this.crashed = MASKED_CRASH.test(message);
   }
 }
 
@@ -20,6 +30,30 @@ function firstText(result: Record<string, unknown>): string | undefined {
     (item) => item?.type === 'text' && typeof item.text === 'string',
   );
   return part?.text as string | undefined;
+}
+
+/**
+ * FastMCP wraps a tool return that is not an object (`-> str`, `-> list`) as
+ * `{ result: value }`. Give back the value, parsed when it is JSON text, which
+ * is how the backend's `-> str` tools return their data.
+ */
+function unwrapResult(structured: unknown): unknown {
+  if (typeof structured !== 'object' || structured === null) {
+    return structured;
+  }
+  const keys = Object.keys(structured);
+  if (keys.length !== 1 || keys[0] !== 'result') {
+    return structured;
+  }
+  const value = (structured as { result: unknown }).result;
+  if (typeof value !== 'string') {
+    return value;
+  }
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }
 
 /**
@@ -37,7 +71,7 @@ export function extractToolPayload(tool: string, result: unknown): unknown {
     throw new McpToolError(tool, text ?? 'unknown error');
   }
   if (record.structuredContent !== undefined) {
-    return record.structuredContent;
+    return unwrapResult(record.structuredContent);
   }
   if (text === undefined) {
     throw new Error(`MCP tool ${tool} returned no content.`);
@@ -84,17 +118,16 @@ export async function withMcpClient<T>(
     throw new Error('MCP_SERVER_URL is not set.');
   }
   const token = await createAuthToken();
-  const client = await withTimeout(
-    createMCPClient({
-      transport: {
-        type: 'sse',
-        url,
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    }),
-    MCP_TIMEOUT_MS,
-    'MCP connection',
-  );
+  // The library's own timeout closes the transport when it fires. A race
+  // alone would leave a late connection open with nobody to close it.
+  const client = await createMCPClient({
+    transport: {
+      type: 'sse',
+      url,
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    initializationOptions: { timeout: MCP_TIMEOUT_MS },
+  });
   try {
     return await withTimeout(run(client), MCP_TIMEOUT_MS, 'MCP call');
   } finally {

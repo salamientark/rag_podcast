@@ -170,6 +170,22 @@ try {
   check('?t=600 starts near 600 s', near(deep?.t, 602, 5), `t=${deep?.t}`);
   check('?t=600 highlights the turn', (await activeCue(cold)) === 60);
 
+  // Back to a ?t= page must not take over what is playing.
+  await cold.locator('header a[href="/podcasts"]').click();
+  await cold.waitForURL(`${BASE}/podcasts`);
+  await cold.evaluate(() => {
+    document.querySelector('audio').currentTime = 30;
+  });
+  await cold.goBack();
+  await cold.waitForURL(/t=600/);
+  await cold.waitForTimeout(1500);
+  const back = await audioOf(cold);
+  check(
+    'Back to ?t=600 does not seek again',
+    near(back?.t, 31, 5),
+    `t=${back?.t}`,
+  );
+
   // Unaligned audio is labelled, missing transcript is explained, 404 works.
   await cold.goto(`${BASE}${UNALIGNED}`);
   check(

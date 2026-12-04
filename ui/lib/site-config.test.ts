@@ -16,7 +16,7 @@ describe('getSiteConfig', () => {
       name: 'Mon site',
       tagline: 'Une phrase',
       accentColor: '#0EA5E9',
-      accentForeground: '#ffffff',
+      accentForeground: '#111111',
     });
   });
 
@@ -48,6 +48,8 @@ describe('getSiteConfig', () => {
     ['#e11d48', '#ffffff'],
     ['#000', '#ffffff'],
     ['#fde047', '#111111'],
+    ['#f97316', '#111111'],
+    ['#10b981', '#111111'],
     ['#fff', '#111111'],
   ])('picks a readable text colour on %s', (accent, expected) => {
     expect(getSiteConfig({ SITE_ACCENT_COLOR: accent }).accentForeground).toBe(

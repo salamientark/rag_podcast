@@ -16,6 +16,8 @@ import {
 import * as SliderPrimitive from "@radix-ui/react-slider"
 import { Check, PauseIcon, PlayIcon, Settings } from "lucide-react"
 
+import { copy } from "@/lib/copy/fr"
+import { formatClock } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -336,6 +338,8 @@ export const AudioPlayerProgress = ({
       <SliderPrimitive.Thumb
         className="relative flex h-0 w-0 items-center justify-center opacity-0 group-hover/player:opacity-100 focus-visible:opacity-100 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
         data-slot="slider-thumb"
+        aria-label={copy.player.position}
+        aria-valuetext={formatClock(time)}
       >
         <div className="bg-foreground absolute size-3 rounded-full" />
       </SliderPrimitive.Thumb>
@@ -387,9 +391,9 @@ function Spinner({ className }: SpinnerProps) {
         className
       )}
       role="status"
-      aria-label="Loading"
+      aria-label={copy.player.loading}
     >
-      <span className="sr-only">Loading...</span>
+      <span className="sr-only">{copy.player.loading}</span>
     </div>
   )
 }
@@ -416,7 +420,7 @@ const PlayButton = ({
         onClick?.(e)
       }}
       className={cn("relative", className)}
-      aria-label={playing ? "Pause" : "Play"}
+      aria-label={playing ? copy.player.pause : copy.player.play}
       type="button"
     >
       {playing ? (
@@ -534,7 +538,7 @@ export function AudioPlayerSpeed({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant={variant} size={size} className={cn(className)} aria-label="Playback speed" {...props} />}><Settings className="size-4" /></DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<Button variant={variant} size={size} className={cn(className)} aria-label={copy.player.speed} {...props} />}><Settings className="size-4" /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[120px]">
         {speeds.map((speed) => (
           <DropdownMenuItem
@@ -543,7 +547,7 @@ export function AudioPlayerSpeed({
             className="flex items-center justify-between"
           >
             <span className={speed === 1 ? "" : "font-mono"}>
-              {speed === 1 ? "Normal" : `${speed}x`}
+              {speed === 1 ? copy.player.normalSpeed : `${speed}x`}
             </span>
             {currentSpeed === speed && <Check className="size-4" />}
           </DropdownMenuItem>

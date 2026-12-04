@@ -3,8 +3,10 @@
 Podcast-agnostic reader for the backend's data: podcast list, episode list,
 episode page (summary, speaker-labelled timestamped transcript) and one audio
 player that keeps playing across pages. The home page has the ask box, but
-the answer route (cited answer) is not built yet: asking shows a notice. Plan and decisions: `docs/ui-rework/HANDOFF.md`
-(local file, not tracked).
+the answer route (cited answer) is not built yet: asking shows a notice.
+
+The plan and its decisions are in `docs/ui-rework/HANDOFF.md`, a local file
+that is not tracked: a rule a reviewer must see is written in this file.
 
 Stack: Next 16 App Router, React 19, Tailwind 4, shadcn `base-nova` (Base UI),
 zod 4, `@ai-sdk/mcp`, Biome, Vitest, pnpm.
@@ -25,9 +27,15 @@ zod 4, `@ai-sdk/mcp`, Biome, Vitest, pnpm.
   validated by the zod schemas in `lib/podcast/schemas.ts`. If the backend
   changes a shape, change the schema; nothing else parses tool output.
 - **Never import from `src/`.** The backend is reached through MCP.
+- **Server modules start with `import 'server-only'`** (`lib/mcp/*`,
+  `lib/podcast/data.ts`, `lib/podcast/queries.ts`, `lib/site-config.ts`): a
+  client component that imports one fails the build. Vitest maps the package
+  to `test/server-only.ts`.
 - `components/ui/` is vendored (shadcn, ElevenLabs audio player) and excluded
-  from Biome. Known local change: the `<audio>` element has no `crossOrigin`
-  attribute, so audio hosts without CORS headers still play.
+  from Biome. Known local changes, both in `audio-player.tsx`: the `<audio>`
+  element has no `crossOrigin` attribute, so audio hosts without CORS headers
+  still play; its labels (play, pause, speed, loading, seek position) come
+  from `lib/copy/fr.ts` in place of the English literals.
 
 ## Layout
 

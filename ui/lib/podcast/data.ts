@@ -3,6 +3,7 @@
  * `PODCAST_DATA_SOURCE=fixtures` (default) serves the sample data,
  * `mcp` calls the FastMCP server. Server-side only.
  */
+import 'server-only';
 import type { z } from 'zod';
 import { callMcpTool, McpToolError, type ToolCaller } from '@/lib/mcp/client';
 import {
@@ -68,7 +69,9 @@ const fixtureData: PodcastData = {
     return PODCAST_CATALOG;
   },
   async getEpisodeCatalog(podcast) {
-    return EPISODE_CATALOGS[podcast] ?? null;
+    return Object.hasOwn(EPISODE_CATALOGS, podcast)
+      ? EPISODE_CATALOGS[podcast]
+      : null;
   },
   async getEpisodeDetail(podcast, episodeNumber) {
     return (
@@ -78,7 +81,10 @@ const fixtureData: PodcastData = {
     );
   },
   async getEpisodeTranscript(podcast, episodeNumber) {
-    return EPISODE_TRANSCRIPTS[transcriptKey(podcast, episodeNumber)] ?? null;
+    const key = transcriptKey(podcast, episodeNumber);
+    return Object.hasOwn(EPISODE_TRANSCRIPTS, key)
+      ? EPISODE_TRANSCRIPTS[key]
+      : null;
   },
   async searchSegments(_question, scope = {}) {
     const hits = SEARCH_RESULT.hits.filter(
@@ -106,12 +112,16 @@ function createMcpData(callTool: ToolCaller): PodcastData {
     return parsed.data;
   }
 
-  /** A lookup the server refuses means "does not exist" for the pages. */
+  /**
+   * A lookup the server refuses means "does not exist" for the pages. A tool
+   * that crashed (database or bucket down) is not a refusal: it goes to the
+   * error page, which can be retried, not to a 404.
+   */
   async function lookup<T>(run: () => Promise<T>): Promise<T | null> {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof McpToolError) {
+      if (error instanceof McpToolError && !error.crashed) {
         console.warn(error.message);
         return null;
       }

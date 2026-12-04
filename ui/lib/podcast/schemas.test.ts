@@ -114,6 +114,7 @@ describe('schemas reject broken payloads', () => {
     'data:audio/mp3;base64,AAAA',
     'file:///etc/passwd',
     '//evil.example/a.mp3',
+    '/\\evil.example/a.mp3',
     'ftp://example.com/a.mp3',
   ])('episode detail with the audio url %s', (url) => {
     const [detail] = EPISODE_DETAILS;

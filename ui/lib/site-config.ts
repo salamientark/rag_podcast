@@ -2,6 +2,7 @@
  * Branding of the site, read from environment variables so a clone can
  * rebrand without code edits. Server-side only: pass values down as props.
  */
+import 'server-only';
 export type SiteConfig = {
   name: string;
   tagline: string;
@@ -40,6 +41,12 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/**
+ * Luminance above which dark text has more contrast than white text (WCAG:
+ * the point where both ratios are equal).
+ */
+const DARK_TEXT_ABOVE = 0.179;
+
 export function getSiteConfig(env: Env = process.env): SiteConfig {
   const raw = env.SITE_ACCENT_COLOR?.trim() ?? '';
   // The colour is written into a style attribute: accept hex only.
@@ -50,6 +57,7 @@ export function getSiteConfig(env: Env = process.env): SiteConfig {
     name: read(env.SITE_NAME, DEFAULT_SITE_CONFIG.name),
     tagline: read(env.SITE_TAGLINE, DEFAULT_SITE_CONFIG.tagline),
     accentColor,
-    accentForeground: luminance(accentColor) > 0.4 ? '#111111' : '#ffffff',
+    accentForeground:
+      luminance(accentColor) > DARK_TEXT_ABOVE ? '#111111' : '#ffffff',
   };
 }

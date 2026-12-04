@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { startTransition, useEffect } from 'react';
 import { copy } from '@/lib/copy/fr';
 
 interface ErrorPageProps {
@@ -9,6 +10,8 @@ interface ErrorPageProps {
 }
 
 export default function ErrorPage({ error, reset }: ErrorPageProps) {
+  const router = useRouter();
+
   useEffect(() => {
     // The server logs the detail; the browser only gets the digest.
     console.error(error);
@@ -22,7 +25,14 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
       <p className="text-muted-foreground">{copy.errors.genericBody}</p>
       <button
         type="button"
-        onClick={reset}
+        // reset() alone renders the same failed server payload again: ask
+        // the server for a new one first.
+        onClick={() =>
+          startTransition(() => {
+            router.refresh();
+            reset();
+          })
+        }
         className="rounded-full bg-foreground px-4 py-1.5 text-sm font-medium text-background"
       >
         {copy.errors.retry}

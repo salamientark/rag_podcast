@@ -10,9 +10,12 @@ const episodeNumber = z.number().int().nonnegative();
 /** http(s) URL, or a path on this site (fixtures). Nothing else reaches the page. */
 const mediaUrl = z
   .string()
-  .refine((value) => /^https?:\/\/[^/]/i.test(value) || /^\/[^/]/.test(value), {
-    message: 'url must be http(s) or a site path',
-  });
+  .refine(
+    (value) => /^https?:\/\/[^/]/i.test(value) || /^\/(?![/\\])/.test(value),
+    {
+      message: 'url must be http(s) or a site path',
+    },
+  );
 
 export const podcastCatalogSchema = z.object({
   podcasts: z.array(

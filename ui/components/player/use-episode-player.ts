@@ -23,15 +23,30 @@ export function useEpisodePlayer() {
         pendingSeek.current = null;
       }
 
-      if (player.isItemActive(track.id) && audio.readyState >= HAVE_METADATA) {
+      const active = player.isItemActive(track.id);
+      // The file of the current track failed, typically a signed URL that
+      // expired while paused. play(item) does not reload a track it already
+      // holds, so load the URL of this render here.
+      const failed = active && audio.error !== null;
+      if (failed) {
+        audio.src = track.src;
+        audio.load();
+      }
+
+      if (active && !failed && audio.readyState >= HAVE_METADATA) {
         audio.currentTime = seconds;
       } else {
-        // play(item) resets currentTime and reloads: seek once the new file
-        // has its metadata. Another file may still be loading and fire the
-        // event first, so wait for the one that belongs to this track.
-        const expected = new URL(track.src, window.location.href).href;
+        // The file is loading (play(item) resets currentTime and reloads a
+        // new track): seek once it has its metadata. Another file may still
+        // be loading and fire the event first, so wait for the one that
+        // belongs to this track. A track that is already loading keeps the
+        // URL it started with, which may differ from this render's.
+        const expected =
+          active && !failed
+            ? null
+            : new URL(track.src, window.location.href).href;
         const seek = () => {
-          if (audio.currentSrc !== expected) {
+          if (expected !== null && audio.currentSrc !== expected) {
             return;
           }
           audio.currentTime = seconds;

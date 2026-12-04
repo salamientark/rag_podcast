@@ -150,6 +150,25 @@ describe('mcp data source', () => {
     await expect(data.searchSegments('q')).rejects.toThrow(McpToolError);
   });
 
+  it('lets a crashed tool through on a lookup', async () => {
+    const callTool = vi
+      .fn()
+      .mockRejectedValue(
+        new McpToolError(
+          'episode_detail',
+          "Error calling tool 'episode_detail'",
+        ),
+      );
+    const data = createPodcastData({ source: 'mcp', callTool });
+    await expect(data.getEpisodeDetail('a', 1)).rejects.toThrow(McpToolError);
+  });
+
+  it('answers null for a slug that is an Object.prototype key', async () => {
+    const data = createPodcastData({ source: 'fixtures' });
+    expect(await data.getEpisodeCatalog('constructor')).toBeNull();
+    expect(await data.getEpisodeCatalog('__proto__')).toBeNull();
+  });
+
   it('lets transport errors through on a lookup', async () => {
     const callTool = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
     const data = createPodcastData({ source: 'mcp', callTool });

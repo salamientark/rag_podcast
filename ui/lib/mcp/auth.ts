@@ -1,3 +1,4 @@
+import 'server-only';
 import { importPKCS8, SignJWT } from 'jose';
 
 export const MCP_ISSUER = 'urn:notpatrick:client';

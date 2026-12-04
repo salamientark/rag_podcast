@@ -71,6 +71,12 @@ export const copy = {
     regionLabel: 'Lecteur audio',
     openEpisode: "Ouvrir la page de l'épisode",
     error: "Impossible de lire l'audio de cet épisode.",
+    play: 'Lecture',
+    pause: 'Pause',
+    loading: 'Chargement',
+    position: "Position dans l'épisode",
+    speed: 'Vitesse de lecture',
+    normalSpeed: 'Normale',
   },
   errors: {
     notFoundTitle: 'Page introuvable',

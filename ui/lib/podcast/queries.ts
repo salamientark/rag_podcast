@@ -2,6 +2,7 @@
  * Request-scoped reads for server components: `cache` makes a page and its
  * `generateMetadata` share one call instead of opening two MCP connections.
  */
+import 'server-only';
 import { cache } from 'react';
 import { getPodcastData } from './data';
 

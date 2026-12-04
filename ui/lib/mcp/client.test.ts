@@ -10,6 +10,16 @@ describe('extractToolPayload', () => {
     expect(extractToolPayload('tool', result)).toEqual({ a: 1 });
   });
 
+  it('unwraps a FastMCP result wrapper around JSON text', () => {
+    const result = { structuredContent: { result: '{"a":3}' } };
+    expect(extractToolPayload('tool', result)).toEqual({ a: 3 });
+  });
+
+  it('unwraps a FastMCP result wrapper around a list', () => {
+    const result = { structuredContent: { result: [1, 2] } };
+    expect(extractToolPayload('tool', result)).toEqual([1, 2]);
+  });
+
   it('falls back to parsing the JSON text', () => {
     const result = { content: [{ type: 'text', text: '{"a":2}' }] };
     expect(extractToolPayload('tool', result)).toEqual({ a: 2 });

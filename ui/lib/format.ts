@@ -27,7 +27,9 @@ export function formatDate(value: string): string {
   }
   const [, year, month, day] = match.map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  return Number.isNaN(date.getTime()) ? value : DATE_FORMAT.format(date);
+  // Date.UTC rolls an impossible day forward (30 February becomes 1 March).
+  const exists = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return exists ? DATE_FORMAT.format(date) : value;
 }
 
 /**

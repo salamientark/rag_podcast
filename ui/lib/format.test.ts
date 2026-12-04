@@ -36,6 +36,8 @@ describe('formatDate', () => {
   it('returns the raw value when it is not a date', () => {
     expect(formatDate('bientôt')).toBe('bientôt');
     expect(formatDate('')).toBe('');
+    expect(formatDate('2024-02-30')).toBe('2024-02-30');
+    expect(formatDate('2024-13-45')).toBe('2024-13-45');
   });
 });
 
