@@ -46,13 +46,15 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       # flyctl only waits for the liveness check. This asks the new release
       # whether it reaches Postgres and Qdrant: a wrong secret fails here.
+      # A failure does not roll back: the release is already live. Fix forward,
+      # or run `fly releases` then `fly deploy --image <previous image>`.
       - name: Check that the release reaches its stores
         if: steps.tip.outputs.current == 'true'
         env:
           READY_URL: https://rag-podcast.fly.dev/health/ready
         run: |
           curl --fail-with-body --silent --show-error \
-            --max-time 60 --retry 3 --retry-delay 15 --retry-all-errors \
+            --max-time 30 --retry 3 --retry-delay 15 --retry-all-errors \
             "$READY_URL"
 
   deploy-vercel:

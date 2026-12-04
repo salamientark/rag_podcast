@@ -13,9 +13,12 @@ from typing import Any
 
 import sentry_sdk
 from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.integrations.modules import ModulesIntegration
 
 DEFAULT_ENVIRONMENT = "production"
 REDACTED = "[redacted]"
+# Event fields removed whole: free-form extras, and who called which URL.
+_DROPPED_KEYS = frozenset({"extra", "user", "request"})
 
 # What an event may carry besides the exception and its stack. The SDK
 # collects all of this by default; here it would be the questions asked, the
@@ -38,6 +41,11 @@ DATA_COLLECTION: Mapping[str, Any] = MappingProxyType(
 logger = logging.getLogger(__name__)
 
 
+def _never_trace(sampling_context: Mapping[str, Any]) -> float:
+    """Sampling decision for every trace: none, whatever the caller asks."""
+    return 0.0
+
+
 def scrub_event(event: Mapping[str, Any], hint: Mapping[str, Any]) -> dict[str, Any]:
     """Remove from an event the text an error was raised or logged with.
 
@@ -51,9 +59,10 @@ def scrub_event(event: Mapping[str, Any], hint: Mapping[str, Any]) -> dict[str, 
         hint: Unused; part of the `before_send` signature.
 
     Returns:
-        A copy of the event without exception text, log arguments or extras.
+        A copy of the event without exception text, log arguments, extras,
+        user or request.
     """
-    scrubbed = {key: value for key, value in event.items() if key != "extra"}
+    scrubbed = {key: value for key, value in event.items() if key not in _DROPPED_KEYS}
     exception = event.get("exception")
     if exception:
         scrubbed["exception"] = {
@@ -101,8 +110,14 @@ def init_sentry(dsn: str | None, environment: str | None = None) -> bool:
         ],
         max_breadcrumbs=0,
         before_send=scrub_event,
-        # Errors only: no performance tracing.
-        traces_sample_rate=0.0,
+        # The list of installed packages is not needed to read a stack.
+        disabled_integrations=[ModulesIntegration()],
+        # Errors only, no tracing. A sample rate is not enough: a request
+        # carrying a sampled `sentry-trace` header overrides it, and spans do
+        # not go through `before_send`. The sampler has the last word.
+        traces_sampler=_never_trace,
+        # No trace or baggage header on the requests the server makes.
+        trace_propagation_targets=[],
     )
     logger.info("Sentry error reporting enabled")
     return True

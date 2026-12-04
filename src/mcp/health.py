@@ -8,16 +8,18 @@ The route is unauthenticated, so its answer names the checks and nothing else
 (the error text, which carries hosts, goes to the logs), and the result is
 cached: a caller cannot use it to load the stores.
 
-The checks block, so they run in threads. A check that hangs past its timeout
-keeps its thread; they get a small pool of their own, so that hung checks can
-only delay later probes and never use up the default pool of the event loop.
+The checks block, so each runs in a thread of its own. A check that hangs
+past its timeout keeps its thread, and is not started again until that thread
+ends: a hung store costs one thread, is the only check reported in error, and
+never takes a thread from the event loop's default pool. The threads are
+daemons, so a hung check does not hold the process when the machine stops.
 """
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from qdrant_client import QdrantClient
@@ -35,8 +37,7 @@ CACHE_SECONDS = 30.0
 # A failure is retried sooner: the deploy and monitor workflows retry every
 # 15 s and must get a fresh probe, not the failure they just read.
 FAILURE_CACHE_SECONDS = 5.0
-EXECUTOR_MAX_WORKERS = 2
-EXECUTOR_THREAD_PREFIX = "readiness"
+THREAD_NAME_PREFIX = "readiness-"
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
 
@@ -44,9 +45,9 @@ logger = logging.getLogger(__name__)
 
 Check = Callable[[], None]
 
-_executor = ThreadPoolExecutor(
-    max_workers=EXECUTOR_MAX_WORKERS, thread_name_prefix=EXECUTOR_THREAD_PREFIX
-)
+# The thread that last ran each check, by check name. Read and written from
+# the event loop only.
+_threads: dict[str, threading.Thread] = {}
 
 
 @dataclass(frozen=True)
@@ -79,7 +80,14 @@ def check_qdrant(url: str | None, api_key: str | None, collection: str | None) -
         LookupError: If Qdrant answers but the collection does not exist.
         Exception: Whatever the client raises when Qdrant is unreachable.
     """
-    client = QdrantClient(url=url, api_key=api_key, timeout=CHECK_TIMEOUT_SECONDS)
+    # check_compatibility: the client would otherwise ask the server for its
+    # version first, a second request with a timeout of its own.
+    client = QdrantClient(
+        url=url,
+        api_key=api_key,
+        timeout=CHECK_TIMEOUT_SECONDS,
+        check_compatibility=False,
+    )
     try:
         if not client.collection_exists(collection):
             raise LookupError(f"Qdrant collection '{collection}' does not exist")
@@ -87,15 +95,64 @@ def check_qdrant(url: str | None, api_key: str | None, collection: str | None) -
         client.close()
 
 
-async def _run_check(name: str, check: Check, timeout: float) -> str:
-    """Run one blocking check in a thread and turn its outcome into a status.
+def _settle(future: asyncio.Future[None], error: BaseException | None) -> None:
+    """Give a check's outcome to its future, unless the timeout came first."""
+    if future.done():
+        return
+    if error is None:
+        future.set_result(None)
+    else:
+        future.set_exception(error)
 
-    The timeout counts the wait for a free thread: with every thread held by a
-    hung check, the next one fails after `timeout` without starting.
+
+def _start_check(name: str, check: Check) -> asyncio.Future[None]:
+    """Run a blocking check in a daemon thread.
+
+    Args:
+        name: Name of the check, used for the thread name.
+        check: The blocking callable.
+
+    Returns:
+        A future of the running loop that ends when the check does, with its
+        exception if it raised.
     """
     loop = asyncio.get_running_loop()
+    future: asyncio.Future[None] = loop.create_future()
+
+    def work() -> None:
+        error: BaseException | None = None
+        try:
+            check()
+        except Exception as e:
+            error = e
+        try:
+            loop.call_soon_threadsafe(_settle, future, error)
+        except RuntimeError:
+            # The loop closed while the check was running: nobody is waiting.
+            pass
+
+    thread = threading.Thread(
+        target=work, name=f"{THREAD_NAME_PREFIX}{name}", daemon=True
+    )
+    _threads[name] = thread
+    thread.start()
+    return future
+
+
+async def _run_check(name: str, check: Check, timeout: float) -> str:
+    """Run one blocking check and turn its outcome into a status.
+
+    A check whose earlier run is still going is reported in error without
+    being started again.
+    """
+    earlier = _threads.get(name)
+    if earlier is not None and earlier.is_alive():
+        logger.error(
+            "Readiness check '%s' is still running from an earlier probe", name
+        )
+        return STATUS_ERROR
     try:
-        await asyncio.wait_for(loop.run_in_executor(_executor, check), timeout)
+        await asyncio.wait_for(_start_check(name, check), timeout)
     except Exception:
         logger.error("Readiness check '%s' failed", name, exc_info=True)
         return STATUS_ERROR
@@ -163,7 +220,11 @@ def cached_probe(
             if clock() - stored_at < (ttl if result.ready else failing_ttl):
                 return result
         if not running:
-            running.append(asyncio.ensure_future(run()))
+            task = asyncio.ensure_future(run())
+            # Every caller may have gone by the time the probe ends: its
+            # error is read here so that asyncio does not report it as lost.
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            running.append(task)
         return await asyncio.shield(running[0])
 
     return cached

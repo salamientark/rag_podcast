@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 20 (tests/*.py, no __init__), coverage not re-run | Token estimate: ~950 -->
+<!-- Generated: 2026-12-04 | Files scanned: 23 (tests/*.py, no __init__), coverage not re-run | Token estimate: ~950 -->
 
 # Testing
 

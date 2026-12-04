@@ -1,6 +1,7 @@
 """Tests for the readiness probe of the MCP server, with the stores stubbed."""
 
 import asyncio
+import gc
 import json
 import threading
 import time
@@ -9,6 +10,12 @@ from types import SimpleNamespace
 import pytest
 
 from src.mcp import health
+
+
+@pytest.fixture(autouse=True)
+def _no_check_left_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with no check thread remembered from another test."""
+    monkeypatch.setattr(health, "_threads", {})
 
 
 def _ok() -> None:
@@ -49,8 +56,8 @@ def test_run_checks_logs_the_error_and_keeps_it_out_of_the_result(
     with caplog.at_level("ERROR", logger=health.logger.name):
         result = asyncio.run(health.run_checks({"postgres": _boom}, 1.0))
 
-    assert "secret" not in json.dumps(dict(result.checks))
-    assert "postgres" in caplog.text
+    assert "db.internal" in caplog.text
+    assert "db.internal" not in repr(result)
 
 
 def test_cached_probe_reuses_a_result_inside_the_ttl() -> None:
@@ -136,16 +143,99 @@ def test_cached_probe_retries_a_failure_sooner_than_a_success() -> None:
     asyncio.run(scenario())
 
 
-def test_checks_run_on_their_own_bounded_thread_pool() -> None:
-    names = []
+def test_cached_probe_retrieves_the_error_of_a_probe_nobody_waited_for() -> None:
+    """Otherwise asyncio logs "Task exception was never retrieved"."""
+    unhandled = []
 
-    def record() -> None:
-        names.append(threading.current_thread().name)
+    async def probe() -> health.Readiness:
+        await asyncio.sleep(0.01)
+        raise RuntimeError("probe broke")
 
-    asyncio.run(health.run_checks({"postgres": record}, 1.0))
+    cached = health.cached_probe(probe, ttl=30.0)
 
-    assert names[0].startswith(health.EXECUTOR_THREAD_PREFIX)
-    assert health.EXECUTOR_MAX_WORKERS <= 4
+    async def scenario() -> None:
+        asyncio.get_running_loop().set_exception_handler(
+            lambda loop, context: unhandled.append(context)
+        )
+        abandoned = asyncio.ensure_future(cached())
+        await asyncio.sleep(0)
+        abandoned.cancel()
+        await asyncio.gather(abandoned, return_exceptions=True)
+        await asyncio.sleep(0.03)
+        gc.collect()
+        await asyncio.sleep(0)
+
+    asyncio.run(scenario())
+    assert unhandled == []
+
+
+def test_a_hung_check_runs_on_a_daemon_thread_and_blocks_only_itself() -> None:
+    release = threading.Event()
+    started = []
+
+    def hung() -> None:
+        started.append(threading.current_thread())
+        release.wait(5)
+
+    async def scenario() -> tuple[health.Readiness, health.Readiness]:
+        first = await health.run_checks({"qdrant": hung, "postgres": _ok}, 0.05)
+        # The qdrant thread is still stuck: the next probe must not start
+        # another one, and must still run the postgres check.
+        second = await health.run_checks({"qdrant": hung, "postgres": _ok}, 0.05)
+        return first, second
+
+    try:
+        first, second = asyncio.run(scenario())
+    finally:
+        release.set()
+
+    assert first.checks == {"qdrant": "error", "postgres": "ok"}
+    assert second.checks == {"qdrant": "error", "postgres": "ok"}
+    assert len(started) == 1
+    # A daemon thread is not joined at exit: a stuck check cannot hold the
+    # process past Fly's kill timeout when the machine stops.
+    assert started[0].daemon is True
+    assert started[0].name == "readiness-qdrant"
+
+
+def test_a_check_runs_again_once_its_earlier_thread_has_finished() -> None:
+    async def scenario() -> health.Readiness:
+        await health.run_checks({"postgres": _ok}, 1.0)
+        return await health.run_checks({"postgres": _ok}, 1.0)
+
+    assert asyncio.run(scenario()).checks == {"postgres": "ok"}
+
+
+def test_probe_stores_checks_postgres_and_the_configured_qdrant_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = {}
+    monkeypatch.setattr(health, "check_postgres", lambda: seen.update(postgres=True))
+    monkeypatch.setattr(
+        health,
+        "check_qdrant",
+        lambda url, api_key, collection: seen.update(qdrant=(url, api_key, collection)),
+    )
+    stores = SimpleNamespace(
+        qdrant_url="http://qdrant.test", qdrant_api_key="key", collection_name="eps"
+    )
+    monkeypatch.setattr(health, "config", stores)
+
+    result = asyncio.run(health._probe_stores())
+
+    assert result == health.Readiness(
+        ready=True, checks={"postgres": "ok", "qdrant": "ok"}
+    )
+    assert seen == {"postgres": True, "qdrant": ("http://qdrant.test", "key", "eps")}
+
+
+def test_the_readiness_route_is_registered_on_the_server() -> None:
+    from src.mcp import config
+
+    paths = [route.path for route in config.mcp._get_additional_http_routes()]
+
+    assert health.READY_PATH in paths
+    assert config.HEALTH_PATH in paths
 
 
 def test_check_postgres_runs_a_query(memory_db) -> None:
@@ -184,6 +274,8 @@ def test_check_qdrant_passes_when_the_collection_exists(
     assert seen["url"] == "http://qdrant.test"
     assert seen["api_key"] == "key"
     assert seen["timeout"] > 0
+    # The version check is a second request, made with a timeout of its own.
+    assert seen["check_compatibility"] is False
 
 
 @pytest.mark.parametrize(

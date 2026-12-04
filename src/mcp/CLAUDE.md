@@ -98,9 +98,11 @@ client is returned as the tool result, or raised as a `ToolError`.
 `/health/ready` has no auth, like `/health`. Its answer holds check names and
 `ok` / `error`, never an exception text (hosts, URLs): that goes to the logs.
 The result is cached (30 s, 5 s for a failure) and the probe survives a
-dropped connection, so the route cannot be used to load the stores. Checks
-run on their own two-thread pool: a hung one never takes a thread from the
-event loop's default pool. Keep these properties when adding a check.
+dropped connection, so the route cannot be used to load the stores. Each
+check runs in a daemon thread of its own and is not started again while an
+earlier run is stuck: a hung store costs one thread, never one from the event
+loop's default pool, and does not hold the process at shutdown. Keep these
+properties when adding a check.
 
 ### Errors reach Sentry through the logs
 
@@ -114,7 +116,9 @@ SQL parameters), and no log line or breadcrumb is sent. `scrub_event` then
 redacts the exception text and any log message built with an f-string, which
 quote hosts, URLs and SQL: an event says where it failed, `fly logs` says why.
 Log with arguments (`logger.error("... %s", name)`) to keep the template
-readable in Sentry. Tracing is off.
+readable in Sentry. Tracing is off through `traces_sampler`, not a sample
+rate: a rate is overridden by a `sentry-trace` header any caller can send,
+and spans (store hosts, SQL) do not pass through `scrub_event`.
 
 ### Tool naming consistency
 

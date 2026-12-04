@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
+<!-- Generated: 2026-12-04 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
 
 # Dependencies
 

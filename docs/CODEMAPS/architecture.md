@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 54 (src/**/*.py) | Token estimate: ~1100 -->
+<!-- Generated: 2026-12-04 | Files scanned: 57 (src/**/*.py) | Token estimate: ~1100 -->
 
 # Architecture
 
