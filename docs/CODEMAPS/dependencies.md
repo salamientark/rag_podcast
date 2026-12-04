@@ -14,6 +14,7 @@
 | VoyageAI           | Embeddings (documents and queries) | `src/embedder/embed.py`, `src/query/service.py` | pipeline, MCP |
 | Cohere             | Reranking                        | `src/query/postprocessors.py`          | MCP               |
 | Anthropic          | Answer writing in the chat CLI   | `src/query/__main__.py`                | chat CLI only     |
+| Sentry (optional)  | Error reporting                  | `src/mcp/observability.py`             | MCP               |
 
 Local Qdrant: `docker compose up -d` (port 6333, data in `qdrant_storage/`).
 
@@ -35,6 +36,7 @@ Template: `.env.example`. Names below are the ones the code reads.
 | `COHERE_API_KEY`                           | MCP                 | the query service refuses to start without it       |
 | `ANTHROPIC_API_KEY`                        | chat CLI            |                                                     |
 | `JWT_PUBLIC_KEY_PATH`                      | MCP                 | PEM file read at import of `src/mcp/config.py`      |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT`         | optional, MCP       | error reporting; off when the DSN is unset, environment defaults to `production` |
 
 Model selection, all optional, defaults in `src/model_config.py`:
 
@@ -93,10 +95,11 @@ template for the answer route, which is not built yet.
 | Workflow                       | Trigger                         | Does                                                   |
 | ------------------------------ | ------------------------------- | ------------------------------------------------------ |
 | `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor) |
-| `.github/workflows/deploy.yml` | `CI` succeeded on a push to `main` | `flyctl deploy` of the MCP server; Vercel job is off (`if: false`) |
+| `.github/workflows/deploy.yml` | `CI` succeeded on a push to `main` | `flyctl deploy` of the MCP server, then `GET /health/ready` on the release; Vercel job is off (`if: false`) |
+| `.github/workflows/monitor.yml` | twice a day, or by hand        | `GET /health/ready` on production; a failed run is the alert (GitHub email) |
 
 - **Fly.io** (`fly.toml`): app `rag-podcast`, region `cdg`, one shared-CPU
-  512 MB machine, stops when idle, health check `GET /health`. Secrets are set
+  512 MB machine, stops when idle, health check `GET /health` (liveness). Secrets are set
   with `fly secrets set`; the list is in the `fly.toml` header.
 - **Image** (`Dockerfile`): `python:3.13-slim`, `uv sync --frozen --no-dev`,
   copies `src/` only, writes `$PUBLIC_KEY_PEM` to `public_key.pem` at start,

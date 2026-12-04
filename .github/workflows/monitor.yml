@@ -1,0 +1,33 @@
+# Readiness probe of the production MCP server.
+#
+# A failed run is the alert: GitHub emails the person who last edited this
+# schedule (Settings > Notifications > Actions). Twice a day on purpose: each
+# probe wakes the Fly machine for a few minutes, and a frequent one would keep
+# it running around the clock.
+#
+# Limits: GitHub runs schedules late under load, and turns a schedule off
+# after 60 days without a commit to the repository.
+
+name: Monitor
+on:
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  readiness:
+    name: Probe /health/ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The machine is usually stopped: the first request pays the cold start
+      # (about 15 s), hence the long timeout and the retries.
+      - name: GET /health/ready
+        env:
+          READY_URL: https://rag-podcast.fly.dev/health/ready
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --max-time 60 --retry 3 --retry-delay 15 --retry-all-errors \
+            "$READY_URL"
