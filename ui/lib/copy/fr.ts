@@ -5,11 +5,32 @@ export const copy = {
     podcasts: 'Podcasts',
   },
   home: {
-    titleBefore: 'Demandez aux ',
-    titleAccent: 'podcasts',
+    // "Interrogez" takes the name directly: no "à + Les" contraction to handle.
+    titleVerb: 'Interrogez',
+    titleAll: 'vos podcasts',
     lead: "Des réponses sourcées, avec le moment exact de l'épisode à écouter.",
-    podcastsHeading: 'Podcasts',
     latestEpisodesHeading: 'Derniers épisodes',
+    stripLabel: 'Choisir un podcast',
+    seeEpisodes: (name: string) => `Voir les épisodes de ${name}`,
+  },
+  ask: {
+    label: 'Votre question',
+    placeholderScoped: (name: string) => `Posez une question à ${name}…`,
+    // Generic on purpose: none may name a show or a topic.
+    examples: [
+      'Résume le dernier épisode…',
+      'Quels sujets reviennent le plus souvent ?',
+      'Que disent les invités sur ce thème ?',
+      'Dans quel épisode en ont-ils parlé ?',
+      'Quels conseils donnent-ils pour débuter ?',
+    ],
+    send: 'Envoyer',
+    scopeAll: 'Tous les podcasts',
+    clearScope: 'Chercher dans tous les podcasts',
+    hint: 'Entrée pour envoyer · Maj + Entrée pour aller à la ligne',
+    // Temporary, until the answer route exists.
+    comingSoon:
+      'Les réponses ne sont pas encore branchées. En attendant, parcourez les épisodes et leurs transcriptions.',
   },
   catalog: {
     title: 'Podcasts',

@@ -156,6 +156,35 @@ describe('schemas reject broken payloads', () => {
   });
 });
 
+describe('podcast cover', () => {
+  const [podcast] = PODCAST_CATALOG.podcasts;
+  const withCover = (cover_url: unknown) => ({
+    podcasts: [{ ...podcast, cover_url }],
+  });
+
+  it('is optional', () => {
+    const { cover_url: _cover, ...bare } = podcast;
+    expect(podcastCatalogSchema.safeParse({ podcasts: [bare] }).success).toBe(
+      true,
+    );
+    expect(podcastCatalogSchema.safeParse(withCover(null)).success).toBe(true);
+  });
+
+  it('accepts an http(s) url or a site path', () => {
+    for (const url of ['https://cdn.example/c.jpg', '/fixtures/c.svg']) {
+      expect(podcastCatalogSchema.safeParse(withCover(url)).success).toBe(true);
+    }
+  });
+
+  it('rejects other schemes', () => {
+    for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg/>']) {
+      expect(podcastCatalogSchema.safeParse(withCover(url)).success).toBe(
+        false,
+      );
+    }
+  });
+});
+
 describe('schemas accept the documented null fields', () => {
   it('summary_markdown and end_ms may be null', () => {
     const [detail] = EPISODE_DETAILS;

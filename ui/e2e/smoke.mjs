@@ -49,10 +49,50 @@ try {
   const page = await browser.newPage();
   watch(page);
 
-  // Home -> podcast -> episode, by clicking.
+  // Home: rotating title, podcast strip that sets the scope, ask box.
   await page.goto(BASE);
+  const heroName = page.getByTestId('hero-name');
+  const firstName = await heroName.innerText();
+  await page.waitForTimeout(3200);
+  check(
+    'home title rotates podcast names',
+    (await heroName.innerText()) !== firstName,
+  );
+  const chip = page.getByTestId('podcast-chip').nth(1);
+  const chipName = (await chip.locator('span').innerText()).trim();
+  await chip.click();
+  check(
+    'clicking a podcast scopes the question',
+    (await page.getByTestId('ask-scope').innerText()).includes(chipName),
+  );
+  check(
+    'the title shows the chosen podcast',
+    (await heroName.innerText()) === chipName,
+  );
+  await page.waitForTimeout(3200);
+  check(
+    'the title stops rotating once chosen',
+    (await heroName.innerText()) === chipName,
+  );
+  await chip.click();
+  check(
+    'clicking again clears the scope',
+    (await page.getByTestId('ask-scope').innerText()).includes(
+      'Tous les podcasts',
+    ),
+  );
+  await page.getByLabel('Votre question').fill('Une question');
+  await page.keyboard.press('Enter');
+  check(
+    'asking is acknowledged',
+    await page.getByTestId('ask-notice').isVisible(),
+  );
+
+  // Podcasts -> podcast -> episode, by clicking.
+  await page.getByRole('link', { name: 'Podcasts', exact: true }).click();
   const cards = page.getByTestId('podcast-card');
-  check('home lists two podcasts or more', (await cards.count()) >= 2);
+  await cards.first().waitFor();
+  check('catalog lists two podcasts or more', (await cards.count()) >= 2);
   await cards.first().click();
   await page.getByTestId('episode-row').first().waitFor();
   check('podcast page lists episodes', true);

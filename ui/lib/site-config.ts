@@ -12,6 +12,7 @@ export type SiteConfig = {
 };
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  // Neutral placeholders: branding is decided later.
   name: 'Podcasts',
   tagline: 'Posez vos questions aux podcasts',
   accentColor: '#e11d48',

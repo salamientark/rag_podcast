@@ -20,6 +20,7 @@ export function PodcastGrid({ podcasts }: { podcasts: PodcastSummary[] }) {
             <CoverTile
               slug={podcast.slug}
               name={podcast.name}
+              imageUrl={podcast.cover_url}
               className="size-16 text-2xl"
             />
             <div className="flex min-w-0 flex-col gap-0.5">

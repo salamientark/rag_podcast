@@ -7,6 +7,13 @@ import { z } from 'zod';
 
 const episodeNumber = z.number().int().nonnegative();
 
+/** http(s) URL, or a path on this site (fixtures). Nothing else reaches the page. */
+const mediaUrl = z
+  .string()
+  .refine((value) => /^https?:\/\/[^/]/i.test(value) || /^\/[^/]/.test(value), {
+    message: 'url must be http(s) or a site path',
+  });
+
 export const podcastCatalogSchema = z.object({
   podcasts: z.array(
     z.object({
@@ -14,6 +21,8 @@ export const podcastCatalogSchema = z.object({
       slug: z.string().min(1),
       episode_count: z.number().int().nonnegative(),
       latest_published: z.string().nullable(),
+      // Not sent by the backend yet: a colour tile is shown without it.
+      cover_url: mediaUrl.nullish(),
     }),
   ),
 });
@@ -31,15 +40,8 @@ export const episodeCatalogSchema = z.object({
   ),
 });
 
-/** http(s) URL, or a path on this site (fixtures). Nothing else reaches <audio>. */
-const audioUrl = z
-  .string()
-  .refine((value) => /^https?:\/\/[^/]/i.test(value) || /^\/[^/]/.test(value), {
-    message: 'audio url must be http(s) or a site path',
-  });
-
 export const episodeAudioSchema = z.object({
-  url: audioUrl,
+  url: mediaUrl,
   source: z.enum(['bucket', 'rss']),
   expires_at: z.string().nullable(),
   timestamps_aligned: z.boolean(),

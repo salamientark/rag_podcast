@@ -2,8 +2,8 @@
 
 Podcast-agnostic reader for the backend's data: podcast list, episode list,
 episode page (summary, speaker-labelled timestamped transcript) and one audio
-player that keeps playing across pages. The answer page (ask box, cited
-answer) is not built yet. Plan and decisions: `docs/ui-rework/HANDOFF.md`
+player that keeps playing across pages. The home page has the ask box, but
+the answer route (cited answer) is not built yet: asking shows a notice. Plan and decisions: `docs/ui-rework/HANDOFF.md`
 (local file, not tracked).
 
 Stack: Next 16 App Router, React 19, Tailwind 4, shadcn `base-nova` (Base UI),
@@ -15,7 +15,7 @@ zod 4, `@ai-sdk/mcp`, Biome, Vitest, pnpm.
   without the owner's word, and do not design anything that blocks adding
   accounts later.
 - **Podcast-agnostic.** No podcast name, episode count or show-specific text
-  in code. The UI shows what the catalog returns. Fixtures hold two invented
+  in code. The UI shows what the catalog returns. Fixtures hold several invented
   podcasts on purpose.
 - **Branding from the environment.** Site name, tagline and accent colour come
   from `lib/site-config.ts`. Use the `brand` colour (`text-brand`, `bg-brand`),
@@ -34,7 +34,8 @@ zod 4, `@ai-sdk/mcp`, Biome, Vitest, pnpm.
 | Path | Role |
 | --- | --- |
 | `app/layout.tsx` | `AudioPlayerProvider`, header, player bar. One provider above all pages |
-| `app/page.tsx` | Home: one podcast shows its episodes, several show a grid |
+| `app/page.tsx` | Home: rotating title, podcast strip (click sets the question scope), ask box; one podcast shows its episodes |
+| `components/home/` | `HomeAsk`, `RotatingName`, `PodcastStrip` (looping, draggable), `AskBox` |
 | `app/podcasts/…` | `/podcasts`, `/podcasts/[slug]`, `/podcasts/[slug]/[number]` (`?t=<seconds>`) |
 | `lib/podcast/` | `schemas.ts`, `fixtures.ts`, `data.ts` (fixtures or MCP), `queries.ts` (request-cached reads) |
 | `lib/mcp/` | `auth.ts` (1-minute RS256 token), `client.ts` (SSE client per call, closed in `finally`) |

@@ -2,7 +2,7 @@
  * Sample data in the shapes of the MCP tools. Used while
  * PODCAST_DATA_SOURCE=fixtures, by unit tests and by the smoke test.
  *
- * Two invented podcasts on purpose: it keeps the UI podcast-agnostic.
+ * Several invented podcasts on purpose: it keeps the UI podcast-agnostic.
  * Every episode plays the same short tone file from /public/fixtures.
  */
 import type {
@@ -23,6 +23,8 @@ const CUE_STEP_MS = 10_000;
 type Show = {
   name: string;
   slug: string;
+  /** Only some shows have one: the others exercise the colour tile. */
+  cover?: string;
   speakers: { name: string; role: string | null }[];
   lines: string[];
   episodes: {
@@ -40,6 +42,7 @@ const SHOWS: Show[] = [
   {
     name: 'Les Ondes Numériques',
     slug: 'les-ondes-numeriques',
+    cover: '/fixtures/cover-ondes.svg',
     speakers: [
       { name: 'Alice Martin', role: 'Animatrice' },
       { name: 'Karim Benali', role: 'Chroniqueur' },
@@ -190,6 +193,187 @@ const SHOWS: Show[] = [
       },
     ],
   },
+  {
+    name: "Histoires d'Entrepreneurs",
+    slug: 'histoires-d-entrepreneurs',
+    speakers: [
+      { name: 'Nadia Roux', role: 'Animation' },
+      { name: 'Paul Girard', role: null },
+    ],
+    lines: [
+      "Bienvenue, on reçoit aujourd'hui une fondatrice qui a tout recommencé.",
+      "La première année, nous n'avions aucun client récurrent.",
+      'Lever des fonds trop tôt nous aurait fait perdre le contrôle.',
+      "Le vrai tournant, c'est le premier recrutement commercial.",
+      'On a appris à dire non aux demandes sur mesure.',
+      'Merci pour ce partage, et à bientôt.',
+    ],
+    episodes: [
+      {
+        number: 27,
+        title: 'Repartir de zéro après un échec',
+        published_date: '2026-11-28',
+        description: "Le récit d'une seconde création d'entreprise.",
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 26,
+        title: 'Recruter ses dix premiers salariés',
+        published_date: '2026-11-14',
+        description: 'Les erreurs classiques des premières embauches.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 25,
+        title: 'Vendre avant de construire',
+        published_date: '2026-10-31',
+        description: 'Tester un marché sans produit fini.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+    ],
+  },
+  {
+    name: 'Le Labo Culinaire',
+    slug: 'le-labo-culinaire',
+    cover: '/fixtures/cover-labo.svg',
+    speakers: [
+      { name: 'Margaux Petit', role: 'Animation' },
+      { name: 'Chef Yann Colin', role: null },
+    ],
+    lines: [
+      'Bonjour à tous, on passe en cuisine pour parler de fermentation.',
+      'Le levain demande surtout de la régularité.',
+      "Le sel ralentit la fermentation, il ne l'arrête pas.",
+      'Une cuisson basse température garde la viande juteuse.',
+      "On sous-estime l'importance du repos après cuisson.",
+      'À la semaine prochaine pour une nouvelle expérience.',
+    ],
+    episodes: [
+      {
+        number: 9,
+        title: 'La fermentation sans mystère',
+        published_date: '2026-11-24',
+        description: 'Levain, kéfir et légumes lacto-fermentés.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 8,
+        title: 'Cuire juste : la basse température',
+        published_date: '2026-11-10',
+        description: 'Ce que la température change vraiment.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 7,
+        title: 'Le sel, ami ou ennemi ?',
+        published_date: '2026-10-27',
+        description: 'Doser sans masquer le goût.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+    ],
+  },
+  {
+    name: 'Sport & Données',
+    slug: 'sport-et-donnees',
+    speakers: [
+      { name: 'Thomas Garnier', role: 'Animation' },
+      { name: 'Léa Fontaine', role: null },
+    ],
+    lines: [
+      "Bienvenue, on décortique aujourd'hui les statistiques avancées.",
+      'Les buts attendus décrivent la qualité des occasions, pas le talent.',
+      'Un petit échantillon de matchs trompe facilement.',
+      'Le suivi GPS a changé la préparation physique.',
+      "Les données ne remplacent pas l'œil de l'entraîneur.",
+      'Merci Léa, on se retrouve après la prochaine journée.',
+    ],
+    episodes: [
+      {
+        number: 61,
+        title: 'Faut-il croire aux buts attendus ?',
+        published_date: '2026-11-27',
+        description: 'Ce que mesurent vraiment les statistiques avancées.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 60,
+        title: "La charge d'entraînement en chiffres",
+        published_date: '2026-11-20',
+        description: 'GPS, fatigue et prévention des blessures.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 59,
+        title: 'Recruter avec les données',
+        published_date: '2026-11-13',
+        description: 'Comment les clubs repèrent les talents.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+    ],
+  },
+  {
+    name: 'Carnets de Voyage',
+    slug: 'carnets-de-voyage',
+    speakers: [
+      { name: 'Élodie Marchand', role: 'Animation' },
+      { name: 'Samir Haddad', role: null },
+    ],
+    lines: [
+      "Bonjour, on part aujourd'hui sur les routes en train de nuit.",
+      "Le train de nuit revient, mais l'offre reste limitée.",
+      'Voyager lentement change le rapport à la destination.',
+      'Hors saison, les prix sont divisés par deux.',
+      'Un carnet papier reste le meilleur souvenir.',
+      'Bon voyage à tous, et à bientôt.',
+    ],
+    episodes: [
+      {
+        number: 18,
+        title: "L'Europe en train de nuit",
+        published_date: '2026-11-22',
+        description: 'Itinéraires et conseils pratiques.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 17,
+        title: 'Partir hors saison',
+        published_date: '2026-11-08',
+        description: "Moins de monde, d'autres paysages.",
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+      {
+        number: 16,
+        title: 'Voyager seul pour la première fois',
+        published_date: '2026-10-25',
+        description: 'Préparer un premier départ en solo.',
+        has_transcript: true,
+        has_summary: true,
+        audio_source: 'bucket',
+      },
+    ],
+  },
 ];
 
 function buildCues(show: Show): TranscriptCue[] {
@@ -230,6 +414,7 @@ export const PODCAST_CATALOG: PodcastCatalog = {
     slug: show.slug,
     episode_count: show.episodes.length,
     latest_published: show.episodes[0]?.published_date ?? null,
+    cover_url: show.cover ?? null,
   })),
 };
 
