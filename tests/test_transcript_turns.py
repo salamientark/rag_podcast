@@ -195,3 +195,85 @@ def test_locate_fragment_returns_none_when_the_chunk_is_not_in_the_transcript() 
 
 def test_locate_fragment_returns_none_for_an_empty_chunk() -> None:
     assert locate_fragment(TRANSCRIPT, "   ") is None
+
+
+def test_parse_transcript_drops_the_end_of_a_turn_followed_by_an_earlier_stamp() -> (
+    None
+):
+    parsed = parse_transcript("[00:10:00] **A:** un\n\n[00:05:00] **B:** deux")
+
+    assert parsed.turns[0].end_ms is None
+    assert parsed.turns[1].start_ms == 300_000
+
+
+def test_parse_transcript_without_markers_stays_fast_on_blank_lines() -> None:
+    parsed = parse_transcript("\n" * 20_000 + "* **Bob:** Invité")
+
+    assert parsed.speakers == (Speaker(name="Bob", role="Invité"),)
+    assert parsed.turns == ()
+
+
+@pytest.mark.parametrize("stub", ["[00:03:10] **Bob:*", "[00:03:10] *", "[00:03:10]\n"])
+def test_split_chunk_strips_a_marker_cut_inside_its_bold(stub: str) -> None:
+    parts = split_chunk(f"[00:02:00] **Alice:** Relance complète.\n\n{stub}")
+
+    assert [turn.text for turn in parts.turns] == ["Relance complète."]
+
+
+def test_split_chunk_keeps_a_bracketed_number_at_the_end() -> None:
+    parts = split_chunk("[00:02:00] **Alice:** voir la note [12]")
+
+    assert parts.turns[0].text == "voir la note [12]"
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "**Bob:** fin de tour.",
+        "ob:** fin de tour.",
+        "*Bob:** fin de tour.",
+        "** fin de tour.",
+    ],
+)
+def test_split_chunk_strips_a_speaker_name_cut_at_the_start(start: str) -> None:
+    parts = split_chunk(f"{start}\n\n[00:02:00] **Alice:** Relance.")
+
+    assert parts.leading_fragment == "fin de tour."
+
+
+def test_split_chunk_drops_a_speakers_header_cut_at_the_start() -> None:
+    parts = split_chunk("* **Bob:** Invité\n\n---\n\n[00:00:00] **Alice:** Bonjour.")
+
+    assert parts.leading_fragment == ""
+    assert len(parts.turns) == 1
+
+
+REPEATED = (
+    "[00:00:00] **Alice:** Bienvenue sur le podcast, merci d'être là. Premier sujet.\n\n"
+    "[00:10:00] **Bob:** Bienvenue sur le podcast, merci d'être là. Second sujet."
+)
+
+
+def test_locate_fragment_uses_the_whole_chunk_when_its_start_is_repeated() -> None:
+    padding = "x" * 80
+    transcript = f"[00:00:00] **Alice:** {padding}{padding} un.\n\n[00:10:00] **Bob:** {padding}{padding} deux."
+
+    turn = locate_fragment(transcript, f"{padding}{padding} deux.")
+
+    assert turn is not None
+    assert turn.start_ms == 600_000
+
+
+def test_locate_fragment_returns_none_when_the_chunk_is_ambiguous() -> None:
+    assert (
+        locate_fragment(REPEATED, "Bienvenue sur le podcast, merci d'être là.") is None
+    )
+
+
+def test_locate_fragment_ignores_line_ending_differences() -> None:
+    transcript = "[00:00:05] **Alice:** première ligne\r\nseconde ligne\r\n"
+
+    turn = locate_fragment(transcript, "première ligne\nseconde ligne")
+
+    assert turn is not None
+    assert turn.start_ms == 5_000
