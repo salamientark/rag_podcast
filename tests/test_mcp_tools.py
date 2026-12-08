@@ -161,10 +161,44 @@ def test_ask_lets_a_query_failure_reach_the_client(
 
 
 def test_info_by_number() -> None:
-    assert (
-        json.loads(get_episode_info(podcast="Show A", episode_number=2))
-        == (EPISODES[1])
+    assert json.loads(get_episode_info(podcast="Show A", episode_number=2)) == {
+        "podcast": "Show A",
+        "episode_id": 2,
+        "title": "Titre 2",
+        "published_date": "2024-02-10T07:00:00",
+        "processing_stage": "embedded",
+    }
+
+
+def test_info_never_shows_internal_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _episode(
+        1,
+        "2024-01-10",
+        link="https://show-a.example/1",
+        audio_duration_seconds=90,
+        guid="guid-1",
+        podcast_id=7,
+        audio_file_path="https://bucket.internal/a.mp3",
+        formatted_transcript_path="/home/operator/data/t.txt",
+        error_stage="embedded",
+        error_message="401 from https://api.internal/v1?key=secret",
+        error_at="2024-06-01T00:00:00+00:00",
+        transcription_model="model-x",
     )
+    monkeypatch.setattr(info_module, "get_episode_by_number", lambda *a: row)
+
+    answer = get_episode_info(podcast="Show A", episode_number=1)
+
+    assert set(json.loads(answer)) == {
+        "podcast",
+        "episode_id",
+        "title",
+        "published_date",
+        "processing_stage",
+        "link",
+        "audio_duration_seconds",
+    }
+    assert "secret" not in answer and "internal" not in answer
 
 
 def test_info_by_date() -> None:

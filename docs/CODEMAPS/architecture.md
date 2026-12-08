@@ -68,7 +68,8 @@ Leaves of the import graph (import nothing from `src`): `chunker`, `storage`,
   first use.
 - `GET /health` is unauthenticated (Fly and Docker health checks).
 - Tools (`src/mcp/tools/`): `list_podcasts`, `ask_podcast`, `list_episodes`,
-  `get_episode_info`. Every tool that takes a `podcast`
+  `get_episode_info` (returns only `PUBLIC_FIELDS`: no storage path, internal id
+  or failure text). Every tool that takes a `podcast`
   resolves it through `podcast_lookup.resolve_podcast`.
 
 ## Query path (`ask_podcast`)
