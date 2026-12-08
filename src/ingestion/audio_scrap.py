@@ -83,6 +83,8 @@ def update_episode_status(uuid: str, audio_file_path: str) -> bool:
     """
     Update episode database record after successful audio download.
 
+    Also clears the episode's recorded failure, as any successful stage does.
+
     Args:
         uuid: Episode UUID in the database
         audio_file_path: Path to the downloaded audio file
@@ -106,6 +108,11 @@ def update_episode_status(uuid: str, audio_file_path: str) -> bool:
             if current_stage_index < target_stage_index:
                 episode.processing_stage = ProcessingStage.AUDIO_DOWNLOADED
             episode.audio_file_path = audio_file_path
+            # The stage succeeded: forget a recorded failure (all three
+            # columns together, as the table's check constraint requires).
+            episode.error_stage = None
+            episode.error_message = None
+            episode.error_at = None
 
             session.commit()
             logger.info(f"Updated episode UUID {uuid} with audio file path")

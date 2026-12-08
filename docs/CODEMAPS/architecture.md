@@ -9,10 +9,10 @@ lines) plus a Next.js frontend (`ui/`).
 
 ```text
                     ┌──────────── offline, run by hand ────────────┐
-RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) ─► Voyage (embeddings)
+RSS feed ─► src.pipeline ─► Gemini (transcript) ─► Voyage (embeddings)
                  │ writes
                  ▼
-   Postgres (episodes, stages)   S3 bucket (transcripts, summaries, audio)   Qdrant (chunks)
+   Postgres (episodes, stages)   S3 bucket (transcripts, audio)   Qdrant (chunks)
                  ▲ reads
                  │
             src.mcp.server  (Fly.io, SSE, JWT)  ◄──  ui/ (Next.js)  or any MCP client
@@ -49,7 +49,7 @@ RSS feed ─► src.pipeline ─► Gemini (transcript) ─► OpenAI (summary) 
 | `src/chunker/`       | Token counting (tiktoken), chunking (chonkie), Voyage limit check | —                                  |
 | `src/llm/`           | OpenAI clients, speaker-identification prompt                     | retry_config                       |
 | `src/ingestion/`     | RSS parse and sync, episode numbering, audio download             | db, logger                         |
-| `src/transcription/` | Gemini transcription, OpenAI summary                              | db, storage, llm, model_config, retry_config |
+| `src/transcription/` | Gemini transcription                                              | db, storage, model_config, retry_config |
 | `src/embedder/`      | Voyage embeddings, `.npy` cache, Qdrant upsert                    | db, chunker, transcription, model_config, retry_config |
 | `src/pipeline/`      | Stage wrappers and orchestrator                                   | ingestion, transcription, embedder, storage, db, retry_config |
 | `src/query/`         | `PodcastQueryService`: Qdrant retrieval, Cohere rerank, temporal sort; `transcript_turns.py`: transcript turn parser, imported by no module yet | model_config (LlamaIndex) |
@@ -68,7 +68,8 @@ Leaves of the import graph (import nothing from `src`): `chunker`, `storage`,
   first use.
 - `GET /health` is unauthenticated (Fly and Docker health checks).
 - Tools (`src/mcp/tools/`): `list_podcasts`, `ask_podcast`, `list_episodes`,
-  `get_episode_info`, `get_episode_summary`. Every tool that takes a `podcast`
+  `get_episode_info` (returns only `PUBLIC_FIELDS`: no storage path, internal id
+  or failure text). Every tool that takes a `podcast`
   resolves it through `podcast_lookup.resolve_podcast`.
 
 ## Query path (`ask_podcast`)
@@ -85,7 +86,7 @@ dimensions 1024).
 ## Frontend (`ui/`)
 
 Next.js App Router, Tailwind, shadcn, Biome, Vitest. Stateless: no login, no
-database. Podcast list, episode list, episode page (summary, transcript) and a
+database. Podcast list, episode list, episode page (metadata, transcript) and a
 player shared by all pages. Reads fixtures or the MCP server
 (`PODCAST_DATA_SOURCE`). Vercel deploy is switched off in `deploy.yml`.
 Details: `ui/CLAUDE.md`.

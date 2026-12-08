@@ -45,6 +45,11 @@ from src.db.models import Episode, ProcessingStage, Podcast
 from src.retry_config import get_provider_max_attempts
 from .orchestrator import run_pipeline
 
+# Exit code of a run that finished but left episodes failed (a crash exits 1).
+EXIT_EPISODE_FAILURES = 2
+# Key of `count_episodes_by_stage` that overlaps the per-stage counts.
+FAILED_COUNT_KEY = "failed"
+
 
 def check_retry_budget() -> Optional[str]:
     """Check PROVIDER_MAX_ATTEMPTS before the run, dry or real.
@@ -67,7 +72,7 @@ def validate_stages(stage_names: List[str]) -> tuple[List[ProcessingStage], List
     Map CLI stage name strings to their corresponding ProcessingStage enum values.
 
     Parameters:
-        stage_names (List[str]): Iterable of stage names provided via the CLI (e.g., "sync", "download", "raw_transcript", "format_transcript", "embed").
+        stage_names (List[str]): Iterable of stage names provided via the CLI (e.g., "sync", "download", "format_transcript", "embed").
 
     Returns:
         tuple[List[ProcessingStage], List[str]]: A pair where the first element is a list of recognized ProcessingStage enum values in the same order as valid input names, and the second element is a list of input names that were not recognized.
@@ -79,7 +84,6 @@ def validate_stages(stage_names: List[str]) -> tuple[List[ProcessingStage], List
     cli_to_enum_map = {
         "sync": ProcessingStage.SYNCED,
         "download": ProcessingStage.AUDIO_DOWNLOADED,
-        "raw_transcript": ProcessingStage.RAW_TRANSCRIPT,
         "format_transcript": ProcessingStage.FORMATTED_TRANSCRIPT,
         "embed": ProcessingStage.EMBEDDED,
     }
@@ -101,7 +105,7 @@ def count_episodes_by_stage(podcast_id: Optional[int] = None) -> dict:
         podcast_id: If provided, only count episodes for this podcast.
 
     Returns:
-        dict: Mapping from `ProcessingStage.value` (stage name) to the integer count of `Episode` records in that stage. Returns an empty dict and prints an error to stderr if a database error occurs.
+        dict: Mapping from `ProcessingStage.value` (stage name) to the integer count of `Episode` records in that stage, plus `failed`: the episodes with a recorded failure, whatever their stage. Returns an empty dict and prints an error to stderr if a database error occurs.
     """
     try:
         with get_db_session() as session:
@@ -111,6 +115,10 @@ def count_episodes_by_stage(podcast_id: Optional[int] = None) -> dict:
                 if podcast_id:
                     query = query.filter_by(podcast_id=podcast_id)
                 counts[stage.value] = query.count()
+            failed = session.query(Episode).filter(Episode.error_at.isnot(None))
+            if podcast_id:
+                failed = failed.filter_by(podcast_id=podcast_id)
+            counts[FAILED_COUNT_KEY] = failed.count()
             return counts
     except Exception as e:
         print(f"✗ Database error during stage counting: {e}", file=sys.stderr)
@@ -230,7 +238,10 @@ def print_dry_run_summary(args: argparse.Namespace, podcast: Podcast, logger) ->
     print(f"Current Database Status (for {podcast.name}):")
     stage_counts = count_episodes_by_stage(podcast_id=podcast.id)
     if stage_counts:
-        total = sum(stage_counts.values())
+        # A failed episode is also counted under its stage.
+        total = sum(
+            count for key, count in stage_counts.items() if key != FAILED_COUNT_KEY
+        )
         print(f"  Total episodes: {total}")
         for stage, count in stage_counts.items():
             print(f"    {stage}: {count}")
@@ -275,13 +286,12 @@ Stage Control:
 Available Stages:
   sync                     Episode metadata in database
   download                 Audio file downloaded
-  raw_transcript          Initial transcription complete
   format_transcript       Speaker-identified transcript ready
   embed                   Chunks embedded in Qdrant
 
 Storage Options:
   --no-cloud               Save files to local filesystem only (cloud is default)
-  --no-cloud-audio         Keep audio local, upload transcripts and summaries only
+  --no-cloud-audio         Keep audio local, upload transcripts only
 
 Examples:
   # Using podcast slug
@@ -340,7 +350,7 @@ Notes:
         "--stages",
         type=str,
         metavar="STAGE,...",
-        help="Run only specific stages (comma-separated, e.g., 'raw_transcript,format_transcript,embed')",
+        help="Run only specific stages (comma-separated, e.g., 'format_transcript,embed')",
     )
 
     # Options
@@ -379,48 +389,43 @@ Notes:
     storage_group.add_argument(
         "--no-cloud-audio",
         action="store_true",
-        help="Keep audio files local; still upload transcripts and summaries",
+        help="Keep audio files local; still upload transcripts",
     )
 
     return parser.parse_args()
 
 
-async def main():
-    """Main entry point for the pipeline CLI."""
-    args = parse_arguments()
+def resolve_run(args: argparse.Namespace, logger: logging.Logger) -> Podcast:
+    """Validate the arguments and find the podcast; exit 1 on any error.
 
-    # Setup logging
-    logger = setup_logging(
-        logger_name="pipeline",
-        log_file="logs/pipeline.log",
-        verbose=args.verbose,
-    )
+    Args:
+        args: Parsed command-line arguments; `stages` becomes a list of names.
+        logger: The pipeline logger.
 
-    # Validate mutually exclusive arguments
+    Returns:
+        The podcast to process.
+    """
     validation_error = validate_mutually_exclusive_args(args)
     if validation_error:
         print(f"✗ Error: {validation_error}", file=sys.stderr)
         print("Run with --help for usage information", file=sys.stderr)
         sys.exit(1)
 
-    # Validate podcast
     is_valid, podcast = validate_podcast(args.podcast)
     if not is_valid:
         sys.exit(1)
-
     logger.info(f"Using podcast: {podcast.name} (id={podcast.id})")
 
-    # Parse and validate stages if provided
     if args.stages:
         stage_names = [s.strip() for s in args.stages.split(",")]
-        valid_stages, invalid_names = validate_stages(stage_names)
+        _, invalid_names = validate_stages(stage_names)
         if invalid_names:
             print(
                 f"✗ Error: Invalid stage names: {', '.join(invalid_names)}",
                 file=sys.stderr,
             )
             print(
-                "Valid stages: sync, download, raw_transcript, format_transcript, embed",
+                "Valid stages: sync, download, format_transcript, embed",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -431,14 +436,16 @@ async def main():
         logger.error(f"Invalid retry configuration: {retry_error}")
         print(f"✗ Error: {retry_error}", file=sys.stderr)
         sys.exit(1)
+    return podcast
 
-    # Dry run mode - show what would happen
-    if args.dry_run:
-        logger.info("Running in dry-run mode (no changes will be made)")
-        print_dry_run_summary(args, podcast, logger)
-        sys.exit(0)
 
-    # Log pipeline start
+def log_run_start(args: argparse.Namespace, logger: logging.Logger) -> None:
+    """Log the mode, stages and options of a real run.
+
+    Args:
+        args: Parsed command-line arguments.
+        logger: The pipeline logger.
+    """
     logger.info("=" * 80)
     logger.info("Pipeline execution started")
     if args.full:
@@ -458,20 +465,26 @@ async def main():
     logger.info(f"Options: force={args.force}")
     logger.info("=" * 80)
 
-    # Execute the pipeline
+
+async def execute_pipeline(
+    args: argparse.Namespace, podcast: Podcast, logger: logging.Logger
+) -> int:
+    """Run the pipeline and report how it ended.
+
+    Args:
+        args: Parsed and validated command-line arguments.
+        podcast: The podcast to process.
+        logger: The pipeline logger.
+
+    Returns:
+        The exit code: 0 for a clean run, `EXIT_EPISODE_FAILURES` when some
+        episodes failed, 1 when the run itself raised.
+    """
+    # --episode-id wins over --limit; with --full both stay None.
+    episodes_id = args.episode_id or None
+    limit = None if episodes_id else (args.limit or None)
     try:
-        # Determine episodes to process based on mode
-        episodes_id = None
-        limit = None
-
-        if args.episode_id:
-            episodes_id = args.episode_id
-        elif args.limit:
-            limit = args.limit
-        # For --full mode, both remain None
-
-        # Call the orchestrator with podcast_id and feed_url
-        await run_pipeline(
+        failures = await run_pipeline(
             episodes_id=episodes_id,
             limit=limit,
             stages=args.stages,
@@ -484,16 +497,48 @@ async def main():
             feed_url=podcast.feed_url,
             force=args.force,
         )
-
-        logger.info("Pipeline execution completed successfully")
-        print("\n" + "=" * 80)
-        print("✓ PIPELINE COMPLETED SUCCESSFULLY")
-        print("=" * 80)
-
     except Exception as e:
         logger.error(f"Pipeline execution failed: {e}")
         print(f"\n✗ PIPELINE FAILED: {e}", file=sys.stderr)
-        sys.exit(1)
+        return 1
+
+    if failures:
+        logger.warning(f"Pipeline finished with {len(failures)} failed episode(s)")
+        print("\n" + "=" * 80, file=sys.stderr)
+        print(
+            f"✗ PIPELINE FINISHED: {len(failures)} episode(s) failed "
+            "(recorded on the episodes; see scripts/reprocess_failed.py)",
+            file=sys.stderr,
+        )
+        print("=" * 80, file=sys.stderr)
+        return EXIT_EPISODE_FAILURES
+
+    logger.info("Pipeline execution completed successfully")
+    print("\n" + "=" * 80)
+    print("✓ PIPELINE COMPLETED SUCCESSFULLY")
+    print("=" * 80)
+    return 0
+
+
+async def main() -> None:
+    """Main entry point for the pipeline CLI; exits non-zero on any failure."""
+    args = parse_arguments()
+    logger = setup_logging(
+        logger_name="pipeline",
+        log_file="logs/pipeline.log",
+        verbose=args.verbose,
+    )
+    podcast = resolve_run(args, logger)
+
+    if args.dry_run:
+        logger.info("Running in dry-run mode (no changes will be made)")
+        print_dry_run_summary(args, podcast, logger)
+        sys.exit(0)
+
+    log_run_start(args, logger)
+    exit_code = await execute_pipeline(args, podcast, logger)
+    if exit_code:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":

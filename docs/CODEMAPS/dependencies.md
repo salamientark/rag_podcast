@@ -8,9 +8,9 @@
 | ------------------ | -------------------------------- | -------------------------------------- | ----------------- |
 | PostgreSQL         | Episodes, podcasts, stages       | `src/db/database.py`                   | pipeline, MCP     |
 | Qdrant             | Chunk vectors                    | `src/db/qdrant_client.py`, `src/query/service.py` | pipeline, MCP |
-| S3-compatible bucket | Transcripts, summaries, audio  | `src/storage/cloud.py` (boto3)         | pipeline, MCP     |
+| S3-compatible bucket | Transcripts, audio             | `src/storage/cloud.py` (boto3)         | pipeline, MCP     |
 | Google Gemini      | Transcription + speaker names    | `src/transcription/gemini_transcript.py` | pipeline        |
-| OpenAI             | Episode summaries                | `src/llm/openai.py`, `src/transcription/summarize.py` | pipeline |
+| OpenAI             | Nothing since summaries were removed (2026-12-08) | `src/llm/openai.py` (client factories, no caller) | none |
 | VoyageAI           | Embeddings (documents and queries) | `src/embedder/embed.py`, `src/query/service.py` | pipeline, MCP |
 | Cohere             | Reranking                        | `src/query/postprocessors.py`          | MCP               |
 | Anthropic          | Answer writing in the chat CLI   | `src/query/__main__.py`                | chat CLI only     |
@@ -30,7 +30,7 @@ Template: `.env.example`. Names below are the ones the code reads.
 | `BUCKET_REGION`                            | optional            | signing region, default `ams3`                      |
 | `BUCKET_LEGACY_NAMES`                      | optional, pipeline and MCP | former bucket names, comma-separated: stored URLs under them still resolve |
 | `GEMINI_API_KEY`                           | pipeline            |                                                     |
-| `OPENAI_API_KEY`                           | pipeline            |                                                     |
+| `OPENAI_API_KEY`                           | nothing             | read by `src/llm/openai.py`, which has no caller    |
 | `VOYAGE_API_KEY`                           | pipeline, MCP       |                                                     |
 | `COHERE_API_KEY`                           | MCP                 | the query service refuses to start without it       |
 | `ANTHROPIC_API_KEY`                        | chat CLI, `src/evaluation` |                                                     |
@@ -41,7 +41,6 @@ Model selection, all optional, defaults in `src/model_config.py`:
 | Variable                     | Default                  |
 | ---------------------------- | ------------------------ |
 | `GEMINI_TRANSCRIPTION_MODEL` | `gemini-3-flash-preview` |
-| `OPENAI_SUMMARY_MODEL`       | `gpt-5.2`                |
 | `VOYAGE_EMBEDDING_MODEL`     | `voyage-3.5`             |
 | `COHERE_RERANK_MODEL`        | `rerank-v3.5`            |
 

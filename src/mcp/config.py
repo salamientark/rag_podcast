@@ -89,7 +89,6 @@ async def health_check(request: Request):
 from .tools import (  # noqa: E402,F401
     ask_podcast,
     get_episode_info,
-    get_episode_summary,
     list_episodes,
     list_podcasts,
 )

@@ -11,11 +11,6 @@ GETTERS = [
         model_config.DEFAULT_TRANSCRIPTION_MODEL,
     ),
     (
-        model_config.get_summary_model,
-        "OPENAI_SUMMARY_MODEL",
-        model_config.DEFAULT_SUMMARY_MODEL,
-    ),
-    (
         model_config.get_embedding_model,
         "VOYAGE_EMBEDDING_MODEL",
         model_config.DEFAULT_EMBEDDING_MODEL,

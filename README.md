@@ -4,10 +4,10 @@ Turns podcast episodes into searchable, citable transcripts and serves them to
 readers and to language-model clients.
 
 - An **offline pipeline** reads a podcast's RSS feed, downloads the audio,
-  transcribes it, summarises it and indexes it for search. It runs by hand on
+  transcribes it and indexes it for search. It runs by hand on
   the operator's machine.
 - An **MCP server** gives read-only access to the result: search over
-  transcripts, episode lists, summaries. It is the only deployed backend.
+  transcripts, episode lists. It is the only deployed backend.
 - A **Next.js frontend** (`ui/`) shows episode pages with a player. It talks to
   the MCP server and has no database of its own.
 

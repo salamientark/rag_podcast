@@ -5,14 +5,12 @@ itself is its `.fn`.
 """
 
 import asyncio
-import io
 import json
 from importlib import import_module
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from sqlalchemy.exc import OperationalError
@@ -21,17 +19,13 @@ from src.mcp import config, podcast_lookup
 
 ask_module = import_module("src.mcp.tools.ask_podcast")
 info_module = import_module("src.mcp.tools.get_episode_info")
-summary_module = import_module("src.mcp.tools.get_episode_summary")
 episodes_module = import_module("src.mcp.tools.list_episodes")
 podcasts_module = import_module("src.mcp.tools.list_podcasts")
 
 ask_podcast = ask_module.ask_podcast.fn
 get_episode_info = info_module.get_episode_info.fn
-get_episode_summary = summary_module.get_episode_summary.fn
 list_episodes = episodes_module.list_episodes.fn
 list_podcasts = podcasts_module.list_podcasts.fn
-
-SUMMARY_URL = "https://bucket.example/Show A/summaries/episode_001_summary.txt"
 
 
 def _episode(number: int, date: str, **fields: Any) -> dict[str, Any]:
@@ -42,7 +36,6 @@ def _episode(number: int, date: str, **fields: Any) -> dict[str, Any]:
         "title": f"Titre {number}",
         "published_date": f"{date}T07:00:00",
         "processing_stage": "embedded",
-        "summary_path": SUMMARY_URL,
         **fields,
     }
 
@@ -168,10 +161,44 @@ def test_ask_lets_a_query_failure_reach_the_client(
 
 
 def test_info_by_number() -> None:
-    assert (
-        json.loads(get_episode_info(podcast="Show A", episode_number=2))
-        == (EPISODES[1])
+    assert json.loads(get_episode_info(podcast="Show A", episode_number=2)) == {
+        "podcast": "Show A",
+        "episode_id": 2,
+        "title": "Titre 2",
+        "published_date": "2024-02-10T07:00:00",
+        "processing_stage": "embedded",
+    }
+
+
+def test_info_never_shows_internal_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _episode(
+        1,
+        "2024-01-10",
+        link="https://show-a.example/1",
+        audio_duration_seconds=90,
+        guid="guid-1",
+        podcast_id=7,
+        audio_file_path="https://bucket.internal/a.mp3",
+        formatted_transcript_path="/home/operator/data/t.txt",
+        error_stage="embedded",
+        error_message="401 from https://api.internal/v1?key=secret",
+        error_at="2024-06-01T00:00:00+00:00",
+        transcription_model="model-x",
     )
+    monkeypatch.setattr(info_module, "get_episode_by_number", lambda *a: row)
+
+    answer = get_episode_info(podcast="Show A", episode_number=1)
+
+    assert set(json.loads(answer)) == {
+        "podcast",
+        "episode_id",
+        "title",
+        "published_date",
+        "processing_stage",
+        "link",
+        "audio_duration_seconds",
+    }
+    assert "secret" not in answer and "internal" not in answer
 
 
 def test_info_by_date() -> None:
@@ -302,89 +329,6 @@ def test_podcast_list_hides_a_database_failure(
     assert "secret" not in list_podcasts()
 
 
-# --- get_episode_summary -------------------------------------------------
-
-
-class FakeBucket:
-    """Stand-in for `CloudStorage`: one summary object, or an S3 error."""
-
-    bucket_name = "bucket"
-
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
-        self.requested: list[dict[str, str]] = []
-
-    def key_from_url(self, url: str) -> str:
-        return url.removeprefix("https://bucket.example/")
-
-    def get_client(self) -> "FakeBucket":
-        return self
-
-    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
-        self.requested.append({"Bucket": Bucket, "Key": Key})
-        if self.error is not None:
-            raise self.error
-        return {"Body": io.BytesIO("# Résumé".encode())}
-
-
-@pytest.fixture
-def bucket(monkeypatch: pytest.MonkeyPatch) -> FakeBucket:
-    fake = FakeBucket()
-    monkeypatch.setattr(summary_module, "get_cloud_storage", lambda: fake)
-    return fake
-
-
-def test_summary_is_read_from_the_bucket(bucket: FakeBucket) -> None:
-    summary = asyncio.run(get_episode_summary(podcast="Show A", episode_number=1))
-
-    assert summary == "# Résumé"
-    assert bucket.requested == [
-        {"Bucket": "bucket", "Key": "Show A/summaries/episode_001_summary.txt"}
-    ]
-
-
-def test_summary_by_date(bucket: FakeBucket) -> None:
-    summary = asyncio.run(get_episode_summary(date="2024-02-10", podcast="show-a"))
-
-    assert summary == "# Résumé"
-
-
-def test_episode_without_summary_points_to_ask_podcast(
-    bucket: FakeBucket, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    no_summary = _episode(1, "2024-01-10", summary_path=None)
-    monkeypatch.setattr(info_module, "get_episode_by_number", lambda *a: no_summary)
-
-    answer = asyncio.run(get_episode_summary(podcast="Show A", episode_number=1))
-
-    assert "no summary stored for episode 1 of 'Show A'" in answer
-    assert bucket.requested == []
-
-
-def test_summary_missing_from_the_bucket_is_a_plain_error(
-    bucket: FakeBucket,
-) -> None:
-    bucket.error = ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-
-    answer = asyncio.run(get_episode_summary(podcast="Show A", episode_number=1))
-
-    assert answer == "error: the summary of this episode could not be read."
-
-
-def test_summary_of_unknown_episode_explains(bucket: FakeBucket) -> None:
-    answer = asyncio.run(get_episode_summary(podcast="Show A", episode_number=99))
-
-    assert "has no episode number 99" in answer
-
-
-def test_summary_with_unknown_podcast_lists_the_known_ones(
-    bucket: FakeBucket,
-) -> None:
-    answer = asyncio.run(get_episode_summary(podcast="nope", episode_number=1))
-
-    assert "Podcasts disponibles: Show A" in answer
-
-
 # --- server configuration ------------------------------------------------
 
 
@@ -440,7 +384,6 @@ async def _call_through_server(tool: str, arguments: dict[str, Any]) -> Any:
     ("tool", "arguments"),
     [
         ("ask_podcast", {"question": "Linux ?", "podcast": "show-a"}),
-        ("get_episode_summary", {"date": "2025-01-01", "podcast": "show-a"}),
     ],
 )
 def test_a_database_failure_never_reaches_the_client(

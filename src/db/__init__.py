@@ -7,13 +7,13 @@ This package contains all database-related functionality including:
 - Alembic migration support
 
 Structure:
-- models.py: SQLAlchemy ORM models (Episode, TimestampMixin)
+- models.py: SQLAlchemy ORM models (Podcast, Episode, ProcessingStage, TimestampMixin)
 - database.py: Database connection, engine, and session factory
 - qdrant_client.py: Qdrant vector database client and utilities
 - __init__.py: Package initialization and exports
 
 Database Patterns:
-- SQLite uses session-per-operation with get_db_session() context manager
+- PostgreSQL uses session-per-operation with get_db_session() context manager
 - Qdrant uses connection-per-operation with get_qdrant_client() context manager
 
 All models inherit from a common Base declarative class and follow consistent
@@ -38,6 +38,8 @@ from .database import (
     engine,
     SessionLocal,
     update_episode_in_db,
+    record_episode_error,
+    clear_episode_error,
 )
 from .qdrant_client import (
     get_qdrant_client,
@@ -77,6 +79,8 @@ __all__ = [
     "engine",
     "SessionLocal",
     "update_episode_in_db",
+    "record_episode_error",
+    "clear_episode_error",
     # Qdrant Vector Database utilities
     "get_qdrant_client",
     "check_qdrant_connection",

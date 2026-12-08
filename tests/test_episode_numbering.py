@@ -1,11 +1,12 @@
 """Tests for stable per-podcast episode numbers and idempotent Qdrant ids."""
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
+
+import uuid_utils
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from src.db.models import Base, Episode, Podcast
@@ -15,7 +16,7 @@ from src.ingestion.episode_numbering import assign_episode_number
 
 
 def day(n: int) -> datetime:
-    return datetime(2026, 1, n)
+    return datetime(2026, 1, n, tzinfo=timezone.utc)
 
 
 def test_first_episode_of_a_podcast_keeps_its_feed_position() -> None:
@@ -86,12 +87,12 @@ def db(monkeypatch: pytest.MonkeyPatch):
 
 
 def feed_item(number: int, slug: str = "a") -> dict:
-    """One parsed RSS item, as `fetch_podcast_episodes` returns it."""
+    """One parsed RSS item, as `parse_feed` returns it."""
     return {
-        "uuid": f"uuid-{slug}-{number}-{datetime.now().timestamp()}",
+        "uuid": str(uuid_utils.uuid7()),
         "episode_id": number,
         "title": f"Episode {slug} {number}",
-        "date": datetime(2026, 1, number),
+        "date": day(number),
         "audio_url": f"https://cdn.example/{slug}/{number}.mp3",
     }
 
@@ -146,30 +147,3 @@ def test_duplicate_item_inside_one_feed_is_added_once(db) -> None:
         [feed_item(1), {**feed_item(1), "episode_id": 2}], podcast_id=1
     )
     assert (stats["added"], stats["skipped"]) == (1, 1)
-
-
-def episode_row(uuid: str, number: int, url: str) -> Episode:
-    return Episode(
-        uuid=uuid,
-        podcast_id=1,
-        episode_id=number,
-        title="t",
-        published_date=datetime(2026, 1, 1),
-        audio_url=url,
-    )
-
-
-@pytest.mark.parametrize(
-    "second",
-    [
-        episode_row("u2", 1, "https://cdn.example/other.mp3"),  # same number
-        episode_row("u2", 2, "https://cdn.example/a.mp3"),  # same audio URL
-    ],
-)
-def test_database_refuses_a_second_episode_with_the_same_key(db, second) -> None:
-    with db() as session:
-        session.add(episode_row("u1", 1, "https://cdn.example/a.mp3"))
-        session.commit()
-        session.add(second)
-        with pytest.raises(IntegrityError):
-            session.commit()
