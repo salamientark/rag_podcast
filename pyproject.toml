@@ -72,8 +72,8 @@ source = ["src"]
 omit = ["src/*/__main__.py"]
 
 [tool.coverage.report]
-# Whole-repo floor, measured 51% on 2026-12-01. Raise it as coverage rises;
+# Whole-repo floor, measured 66% on 2026-12-08. Raise it as coverage rises;
 # never lower it to make a change pass.
-fail_under = 48
+fail_under = 60
 show_missing = true
 skip_covered = true

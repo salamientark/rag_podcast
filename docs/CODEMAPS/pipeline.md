@@ -11,23 +11,21 @@ Offline processing of episodes, RSS feed to searchable vectors. Orchestrator:
 `ProcessingStage` (`src/db/models.py`), stored on `episodes.processing_stage`:
 
 ```text
-SYNCED ─► AUDIO_DOWNLOADED ─► (RAW_TRANSCRIPT) ─► FORMATTED_TRANSCRIPT ─► EMBEDDED
-                                   skipped                                   │
-ERROR  ◄── set when transcription or embedding fails for an episode ─────────┘
+SYNCED ─► AUDIO_DOWNLOADED ─► FORMATTED_TRANSCRIPT ─► EMBEDDED
 ```
+
+The stage is the last one that succeeded. A failure does not change it: it is
+recorded beside it, in `error_stage` (the stage the episode was trying to
+reach), `error_message` and `error_at`.
 
 | Stage                  | Wrapper (`stages.py`)       | Work done in                           | Reads                    | Writes                                                        |
 | ---------------------- | --------------------------- | -------------------------------------- | ------------------------ | ------------------------------------------------------------- |
-| `SYNCED`               | `run_sync_stage`            | `ingestion/sync_episodes.py`, `episode_numbering.py` | RSS feed   | `episodes` rows                                               |
+| `SYNCED`               | `run_sync_stage`            | `ingestion/sync_episodes.py`, `episode_numbering.py` | RSS feed   | `episodes` rows, feed fields of known episodes, podcast description, image and language |
 | `AUDIO_DOWNLOADED`     | `run_download_stage`        | `ingestion/audio_scrap.py`             | `audio_url`              | `data/{podcast}/audio/*.mp3`, bucket `{podcast}/audio/`, `audio_file_path` |
-| `FORMATTED_TRANSCRIPT` | `run_transcription_stage`   | `transcription/gemini_transcript.py`   | audio file               | local + bucket transcript, `formatted_transcript_path`        |
-| (no stage change)      | `run_summarization_stage`   | `transcription/summarize.py`           | transcript               | bucket `{podcast}/summaries/`, `summary_path`                 |
+| `FORMATTED_TRANSCRIPT` | `run_transcription_stage`   | `transcription/gemini_transcript.py`   | audio file               | local + bucket transcript, `formatted_transcript_path`, `transcription_model`, `transcribed_at` (fresh transcripts only) |
 | `EMBEDDED`             | `run_embedding_stage`       | `embedder/embed.py`, `chunker/`        | transcript               | `.npy` cache, Qdrant points                                   |
 
-- `RAW_TRANSCRIPT` stays in the enum for old rows. Gemini does transcription
-  and speaker identification in one call; nothing sets this stage any more.
-- Summarisation always runs right after transcription, inside the same
-  `if` block of `run_pipeline`. It needs the bucket even with `--no-cloud`.
+- Gemini does transcription and speaker identification in one call.
 - Embedding is three-tier: points already in Qdrant → local `.npy` → fresh
   Voyage call. A transcript stored as a bucket URL is first downloaded to the
   canonical local path (`storage/transcript_paths.resolve_local_transcript`).
@@ -35,17 +33,18 @@ ERROR  ◄── set when transcription or embedding fails for an episode ──
 ## Episode selection (`filter_episode`)
 
 - With `--limit N` (default 5): the N most recently published episodes of the
-  podcast that are neither `EMBEDDED` nor `ERROR`.
+  podcast that are not `EMBEDDED` and have no recorded failure (`error_at` is null).
 - With `--episode-id`: those episode numbers, same exclusion.
 - `--force` drops the exclusion and re-runs every stage.
-- `ERROR` is terminal: the episode is skipped until reset by hand
-  (`scripts/reset_episodes.py`, `scripts/reprocess_failed.py`).
+- A recorded failure keeps the episode out of later runs until it is cleared:
+  `scripts/reprocess_failed.py` clears it and runs the pipeline on the
+  episode, which resumes after its last completed stage. A stage that
+  succeeds clears it too.
 
 ## CLI (`python -m src.pipeline`)
 
 `--podcast` (name or slug, required), `--full`, `--episode-id`, `--limit`,
-`--stages` (`sync`, `download`, `raw_transcript`, `format_transcript`,
-`embed`), `--force`, `--dry-run`, `--verbose`, `--no-cloud`,
+`--stages` (`sync`, `download`, `format_transcript`, `embed`), `--force`, `--dry-run`, `--verbose`, `--no-cloud`,
 `--no-cloud-audio` (keep audio local when the bucket is small).
 
 `run_pipeline` returns the list of failed episodes (dicts with the error);
@@ -56,8 +55,8 @@ an empty list is a clean run.
 - Each stage wrapper after sync returns `(succeeded, failed)`; `run_sync_stage`
   returns nothing. Failed episodes leave the
   list; the next stage only sees the survivors.
-- A failed transcription or embedding sets `ERROR` on the episode. A failed
-  download or summary does not change the stage.
+- A failed download, transcription or embedding is recorded on the episode
+  (`record_episode_error`); its stage stays where it was.
 - A transient provider error is retried inside the provider SDK with
   backoff, up to `PROVIDER_MAX_ATTEMPTS` attempts per call (default 5, range
   1 to 10, `src/retry_config.py`). The CLI checks it before a run, dry or
@@ -80,9 +79,8 @@ an empty list is a clean run.
     `retry-after` up to 60 s. Request timeout 300 s (5 s to connect). A retry
     carries no idempotency key, so a timeout after the server finished can
     bill a second generation.
-  - Once the attempts are spent, a Gemini or Voyage failure sets `ERROR`
-    and later runs skip the episode unless `--force`; an OpenAI failure
-    only fails the summary and leaves the stage unchanged. There is no
+  - Once the attempts are spent, a Gemini or Voyage failure is recorded on
+    the episode and later runs skip it unless `--force`. There is no
     retry at stage level: a non-retried error, or an empty Gemini response,
     fails the episode at once.
 

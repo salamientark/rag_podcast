@@ -13,7 +13,7 @@ It will sync episodes from the podcast's RSS feed to the database.
 
 import argparse
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from src.db import (
     get_db_session,
@@ -160,7 +160,7 @@ Examples:
 
                 # Apply filtering
                 if not args.full_sync and args.days > 0:
-                    cutoff_date = datetime.now() - timedelta(days=args.days)
+                    cutoff_date = datetime.now(timezone.utc) - timedelta(days=args.days)
                     query = query.filter(Episode.published_date >= cutoff_date)
                     print(f"Filtering to episodes from last {args.days} days")
 
@@ -193,7 +193,7 @@ Examples:
             # Print summary
             print(
                 f"\nCompleted: {stats['processed']} processed, {stats['added']} added, "
-                f"{stats['skipped']} skipped, {stats['errors']} errors"
+                f"{stats.get('updated', 0)} updated, {stats['skipped']} skipped, {stats['errors']} errors"
             )
 
             if stats["errors"] > 0:

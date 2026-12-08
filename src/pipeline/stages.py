@@ -12,6 +12,7 @@ import logging
 import os
 import re
 
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
@@ -20,12 +21,14 @@ from dotenv import load_dotenv
 from src.logger import log_function
 from src.db import (
     ProcessingStage,
+    record_episode_error,
     get_qdrant_client,
     create_collection,
     update_episode_in_db,
 )
 from src.ingestion.sync_episodes import (
-    fetch_podcast_episodes,
+    fetch_feed,
+    update_podcast_from_feed,
     sync_to_database,
     filter_episodes,
 )
@@ -38,7 +41,6 @@ from src.transcription.gemini_transcript import transcribe_with_gemini
 from src.embedder.embed import process_episode_embedding
 from src.storage.transcript_paths import resolve_local_transcript
 from src.storage import get_cloud_storage, LocalStorage
-from src.transcription.summarize import summarize, save_summary_to_cloud, make_file_url
 
 
 AUDIO_DIR = "data/audio"
@@ -64,10 +66,11 @@ def run_sync_stage(podcast_id: int, feed_url: str) -> None:
         logger.info(f"Starting sync stage with feed URL: {feed_url}")
 
         logger.info("Fetching podcast episodes from RSS feed...")
-        episodes = fetch_podcast_episodes(feed_url=feed_url)
+        channel, episodes = fetch_feed(feed_url=feed_url)
         if not episodes:
             logger.error("No episodes fetched during sync stage.")
             raise ValueError("No episodes fetched during sync stage.")
+        update_podcast_from_feed(podcast_id, channel)
 
         episodes = filter_episodes(episodes, full_sync=True)
         logger.info(f"Fetched {len(episodes)} episodes. Syncing to database...")
@@ -75,7 +78,7 @@ def run_sync_stage(podcast_id: int, feed_url: str) -> None:
         stats = sync_to_database(episodes, podcast_id=podcast_id)
         logger.info(
             f"Sync stage completed: {stats['processed']} processed, {stats['added']} added, "
-            f"{stats['skipped']} skipped, {stats['errors']} errors"
+            f"{stats['updated']} updated, {stats['skipped']} skipped, {stats['errors']} errors"
         )
 
     except Exception as e:
@@ -207,6 +210,11 @@ def run_download_stage(
                 logger.warning(
                     f"Failed to download episode {episode['episode_id']}: {episode['title']}"
                 )
+                record_episode_error(
+                    episode["uuid"],
+                    ProcessingStage.AUDIO_DOWNLOADED,
+                    "Download returned failure",
+                )
                 failed_episodes.append(
                     {
                         "episode_name": episode["title"],
@@ -291,6 +299,7 @@ def run_transcription_stage(
                         f"Transcript already exists for episode {episode_id:03d}, skipping transcription."
                     )
                     episode["formatted_transcript_path"] = str(local_path.resolve())
+                    transcription = {}
                     formatted_text = (
                         None  # Will read from file if needed for cloud upload
                     )
@@ -301,6 +310,10 @@ def run_transcription_stage(
                     )
                     result = transcribe_with_gemini(audio_path, description)
                     formatted_text = result["formatted_text"]
+                    transcription = {
+                        "transcription_model": result["_metadata"]["model"],
+                        "transcribed_at": datetime.now(timezone.utc),
+                    }
 
                     # Save locally
                     formatted_file_path = local_storage.save_file(
@@ -335,15 +348,15 @@ def run_transcription_stage(
                     uuid=episode["uuid"],
                     formatted_transcript_path=str(formatted_file_path),
                     processing_stage=ProcessingStage.FORMATTED_TRANSCRIPT,
+                    **transcription,
                 )
 
                 logger.info(f"Episode {episode_id:03d} transcription completed.")
 
             except Exception as e:
                 logger.error(f"Episode {episode_id:03d} transcription failed: {e}")
-                update_episode_in_db(
-                    uuid=episode["uuid"],
-                    processing_stage=ProcessingStage.ERROR,
+                record_episode_error(
+                    episode["uuid"], ProcessingStage.FORMATTED_TRANSCRIPT, str(e)
                 )
                 logger.warning(f"✗ Episode {episode_id:03d} failed: {e}")
                 match = re.search(r"finish_reason=(?:FinishReason\.)?([\w]+)", str(e))
@@ -367,107 +380,6 @@ def run_transcription_stage(
 
     except Exception as e:
         logger.error(f"Failed to complete transcription stage: {e}")
-        raise
-
-
-async def run_summarization_stage(
-    episodes: list[Dict[str, Any]],
-    force: bool = False,
-) -> Tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
-    """
-    Create summaries for each episode's formatted transcript and attach their paths to each episode.
-
-    Parameters:
-        episodes (list[dict]): List of episode dictionaries. Each dictionary must include the
-                keys `podcast`, `episode_id`, `formatted_transcript_path`
-
-    Returns:
-        Tuple[list[Dict[str, Any]], list[Dict[str, Any]]]: A tuple containing:
-            - list[Dict[str, Any]]: List of successfully processed episode dictionaries with `summary_path` added.
-            - list[Dict[str, Any]]: List of failed episode dictionaries with error details.
-    """
-    failed_episodes = []
-    updated_episodes = []
-    logger = logging.getLogger("pipeline")
-    try:
-        logger.info("Starting summarization stage...")
-
-        if not episodes:
-            logger.info("No episodes to summarize, skipping stage.")
-            return [], []
-
-        storage_engine = get_cloud_storage()
-        failed_count = 0
-        for episode in episodes:
-            if episode.get("summary_path") and not force:
-                updated_episodes.append(episode)
-                continue
-            podcast = episode["podcast"]
-            episode_id = episode["episode_id"]
-            transcript_path = episode.get("formatted_transcript_path")
-            bucket_name = storage_engine.bucket_name
-            summary_key = f"{podcast}/summaries/episode_{episode_id:03d}_summary.txt"
-
-            link = make_file_url(bucket_name, summary_key)
-            if storage_engine.object_exists(summary_key) and not force:
-                logger.info(
-                    f"Summary already exists for episode ID {episode_id:03d}, skipping summarization."
-                )
-                episode["summary_path"] = link
-                updated_episodes.append(episode)
-                continue
-
-            try:
-                # Skip if no transcript path
-                if not transcript_path:
-                    logger.warning(
-                        f"Episode {episode_id:03d} has no transcript path, skipping summarization."
-                    )
-                    continue
-
-                # Generate summary
-                logger.info(
-                    f"Generating summary for episode ID {episode_id:03d} from file {transcript_path}..."
-                )
-
-                # The local copy wins; a bucket URL is downloaded to the cache.
-                local_path = resolve_local_transcript(episode)
-                transcript_content = local_path.read_text(encoding="utf-8")
-
-                if not transcript_content or not transcript_content.strip():
-                    logger.warning(
-                        f"Episode {episode_id:03d} transcript is empty, skipping summarization."
-                    )
-                    continue
-                summary = await summarize(transcript_content)
-                link = save_summary_to_cloud(bucket_name, summary_key, summary)
-                update_episode_in_db(
-                    episode["uuid"],
-                    summary_path=link,
-                )
-                episode["summary_path"] = link
-                updated_episodes.append(episode)
-            except Exception as e:
-                logger.error(f"Episode {episode_id:03d} summarization failed: {e}")
-                failed_count += 1
-                failed_episodes.append(
-                    {
-                        "episode_name": episode["title"],
-                        "podcast_name": episode["podcast"],
-                        "episode_id": episode["episode_id"],
-                        "finish_reason": "summarization_failed",
-                        "notes": str(e),
-                    }
-                )
-                continue
-
-        if failed_count > 0:
-            logger.warning(f"Summarization completed with {failed_count} failures.")
-
-        return updated_episodes, failed_episodes
-
-    except Exception as e:
-        logger.error(f"Failed to initialize summarization stage: {e}")
         raise
 
 
@@ -558,10 +470,7 @@ def run_embedding_stage(
 
             except Exception as e:
                 logger.error(f"Episode {episode_id:03d} embedding failed: {e}")
-                update_episode_in_db(
-                    uuid=episode["uuid"],
-                    processing_stage=ProcessingStage.ERROR,
-                )
+                record_episode_error(episode["uuid"], ProcessingStage.EMBEDDED, str(e))
                 logger.warning(f"✗ Episode {episode_id:03d} embedding failed: {e}")
                 failed_episodes.append(
                     {

@@ -8,7 +8,6 @@ Important:
 - This tool does NOT search within episode content/transcripts.
 - For questions about what is said inside episodes, use:
   - `ask_podcast` (with `episode_number` to stay inside one episode)
-  - `get_episode_summary` for a specific episode summary
 """
 
 import json

@@ -9,7 +9,6 @@ from .stages import (
     run_sync_stage,
     run_download_stage,
     run_transcription_stage,
-    run_summarization_stage,
     run_embedding_stage,
 )
 
@@ -18,7 +17,6 @@ DEFAULT_LIMIT_NBR = 5
 ARG_TO_PROCESSING_STAGE = {
     "sync": ProcessingStage.SYNCED,
     "download": ProcessingStage.AUDIO_DOWNLOADED,
-    "raw_transcript": ProcessingStage.RAW_TRANSCRIPT,
     "format_transcript": ProcessingStage.FORMATTED_TRANSCRIPT,
     "embed": ProcessingStage.EMBEDDED,
 }
@@ -64,7 +62,7 @@ def filter_episode(
     Parameters:
         podcast_id (int): Include only episodes belonging to this podcast.
         episodes_id (Optional[list[int]]): If provided, include only episodes with these IDs.
-        limit (Optional[int]): If provided and `episodes_id` is not, include up to this many non-EMBEDDED episodes (defaults to 5).
+        limit (Optional[int]): If provided and `episodes_id` is not, include up to this many episodes that are neither EMBEDDED nor failed (defaults to 5).
         force (bool): If True, include all episodes regardless of processing stage.
 
     Returns:
@@ -80,9 +78,10 @@ def filter_episode(
                     session.query(Episode)
                     .filter(
                         Episode.podcast_id == podcast_id,
-                        Episode.processing_stage.not_in(
-                            [ProcessingStage.EMBEDDED, ProcessingStage.ERROR]
-                        ),
+                        Episode.processing_stage != ProcessingStage.EMBEDDED,
+                        # A failed episode waits for an operator
+                        # (scripts/reprocess_failed.py) instead of failing again.
+                        Episode.error_at.is_(None),
                     )
                     .order_by(Episode.published_date.desc())
                     .limit(limit)
@@ -105,9 +104,10 @@ def filter_episode(
                     .filter(
                         Episode.podcast_id == podcast_id,
                         Episode.episode_id.in_(episodes_id),
-                        Episode.processing_stage.not_in(
-                            [ProcessingStage.EMBEDDED, ProcessingStage.ERROR]
-                        ),
+                        Episode.processing_stage != ProcessingStage.EMBEDDED,
+                        # A failed episode waits for an operator
+                        # (scripts/reprocess_failed.py) instead of failing again.
+                        Episode.error_at.is_(None),
                     )
                     .all()
                 )
@@ -170,7 +170,7 @@ async def run_pipeline(
             raise ValueError("podcast_id must be provided")
 
         # Check the retry budget once, before any DB write: a bad value raised
-        # per episode would mark every episode ERROR, which is terminal.
+        # per episode would record a failure on every episode, which takes them out of later runs.
         try:
             get_provider_max_attempts()
         except ValueError as e:
@@ -201,21 +201,11 @@ async def run_pipeline(
             all_failures.extend(failed)
 
         # Run transcription stage (Gemini: transcription + speaker identification)
-        # Accepts both "raw_transcript" and "format_transcript" for backward compatibility
-        if (
-            force
-            or stages is None
-            or "raw_transcript" in stages
-            or "format_transcript" in stages
-        ):
+        if force or stages is None or "format_transcript" in stages:
             episodes_to_process, failed = run_transcription_stage(
                 episodes_to_process, use_cloud_storage, force
             )
             all_failures.extend(failed)
-            episodes_to_process, failed_summaries = await run_summarization_stage(
-                episodes_to_process, force
-            )
-            all_failures.extend(failed_summaries)
 
         # Run embedding stage
         if force or stages is None or "embed" in stages:

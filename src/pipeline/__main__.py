@@ -67,7 +67,7 @@ def validate_stages(stage_names: List[str]) -> tuple[List[ProcessingStage], List
     Map CLI stage name strings to their corresponding ProcessingStage enum values.
 
     Parameters:
-        stage_names (List[str]): Iterable of stage names provided via the CLI (e.g., "sync", "download", "raw_transcript", "format_transcript", "embed").
+        stage_names (List[str]): Iterable of stage names provided via the CLI (e.g., "sync", "download", "format_transcript", "embed").
 
     Returns:
         tuple[List[ProcessingStage], List[str]]: A pair where the first element is a list of recognized ProcessingStage enum values in the same order as valid input names, and the second element is a list of input names that were not recognized.
@@ -79,7 +79,6 @@ def validate_stages(stage_names: List[str]) -> tuple[List[ProcessingStage], List
     cli_to_enum_map = {
         "sync": ProcessingStage.SYNCED,
         "download": ProcessingStage.AUDIO_DOWNLOADED,
-        "raw_transcript": ProcessingStage.RAW_TRANSCRIPT,
         "format_transcript": ProcessingStage.FORMATTED_TRANSCRIPT,
         "embed": ProcessingStage.EMBEDDED,
     }
@@ -101,7 +100,7 @@ def count_episodes_by_stage(podcast_id: Optional[int] = None) -> dict:
         podcast_id: If provided, only count episodes for this podcast.
 
     Returns:
-        dict: Mapping from `ProcessingStage.value` (stage name) to the integer count of `Episode` records in that stage. Returns an empty dict and prints an error to stderr if a database error occurs.
+        dict: Mapping from `ProcessingStage.value` (stage name) to the integer count of `Episode` records in that stage, plus `failed`: the episodes with a recorded failure, whatever their stage. Returns an empty dict and prints an error to stderr if a database error occurs.
     """
     try:
         with get_db_session() as session:
@@ -111,6 +110,10 @@ def count_episodes_by_stage(podcast_id: Optional[int] = None) -> dict:
                 if podcast_id:
                     query = query.filter_by(podcast_id=podcast_id)
                 counts[stage.value] = query.count()
+            failed = session.query(Episode).filter(Episode.error_at.isnot(None))
+            if podcast_id:
+                failed = failed.filter_by(podcast_id=podcast_id)
+            counts["failed"] = failed.count()
             return counts
     except Exception as e:
         print(f"✗ Database error during stage counting: {e}", file=sys.stderr)
@@ -275,13 +278,12 @@ Stage Control:
 Available Stages:
   sync                     Episode metadata in database
   download                 Audio file downloaded
-  raw_transcript          Initial transcription complete
   format_transcript       Speaker-identified transcript ready
   embed                   Chunks embedded in Qdrant
 
 Storage Options:
   --no-cloud               Save files to local filesystem only (cloud is default)
-  --no-cloud-audio         Keep audio local, upload transcripts and summaries only
+  --no-cloud-audio         Keep audio local, upload transcripts only
 
 Examples:
   # Using podcast slug
@@ -340,7 +342,7 @@ Notes:
         "--stages",
         type=str,
         metavar="STAGE,...",
-        help="Run only specific stages (comma-separated, e.g., 'raw_transcript,format_transcript,embed')",
+        help="Run only specific stages (comma-separated, e.g., 'format_transcript,embed')",
     )
 
     # Options
@@ -379,7 +381,7 @@ Notes:
     storage_group.add_argument(
         "--no-cloud-audio",
         action="store_true",
-        help="Keep audio files local; still upload transcripts and summaries",
+        help="Keep audio files local; still upload transcripts",
     )
 
     return parser.parse_args()
@@ -420,7 +422,7 @@ async def main():
                 file=sys.stderr,
             )
             print(
-                "Valid stages: sync, download, raw_transcript, format_transcript, embed",
+                "Valid stages: sync, download, format_transcript, embed",
                 file=sys.stderr,
             )
             sys.exit(1)

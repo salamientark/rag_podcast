@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Script to reprocess failed episodes (ProcessingStage.ERROR).
+Script to reprocess failed episodes (the ones with a recorded `error_at`).
 """
 
 import csv
@@ -18,8 +18,8 @@ from sqlalchemy import tuple_
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src.logger import setup_logging
-from src.db.database import get_db_session
-from src.db.models import Episode, ProcessingStage, Podcast
+from src.db.database import clear_episode_error, get_db_session
+from src.db.models import Episode, Podcast
 from src.pipeline.orchestrator import run_pipeline
 
 
@@ -88,9 +88,7 @@ def get_failed_episodes(
     Returns list of dicts with necessary info to avoid detachment issues.
     """
     with get_db_session() as session:
-        query = session.query(Episode).filter(
-            Episode.processing_stage == ProcessingStage.ERROR
-        )
+        query = session.query(Episode).filter(Episode.error_at.isnot(None))
 
         # Apply exclusions directly in the query
         if exclude_episodes:
@@ -128,6 +126,7 @@ def get_failed_episodes(
             if podcast:
                 result.append(
                     {
+                        "uuid": ep.uuid,
                         "episode_id": ep.episode_id,
                         "podcast_id": ep.podcast_id,
                         "podcast_name": podcast.name,
@@ -262,13 +261,17 @@ async def main():
             continue
 
         try:
+            # Forget the recorded failures so the pipeline selects the
+            # episodes again; each resumes after its last completed stage.
+            for ep in failed_episodes:
+                if ep["podcast_id"] == p_id:
+                    clear_episode_error(ep["uuid"])
             failures = await run_pipeline(
                 episodes_id=ep_ids,
                 podcast_id=p_id,
                 podcast_name=p_info["name"],
                 feed_url=p_info["feed_url"],
                 use_cloud_storage=True,
-                force=True,  # Must force to reprocess ERROR stage
                 verbose=True,
             )
             if failures:

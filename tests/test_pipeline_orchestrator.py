@@ -48,10 +48,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
         return run
 
-    async def summarize(episodes: list[dict[str, Any]], force: bool):
-        recorded.append("summarize")
-        return episodes, []
-
     monkeypatch.setattr(
         orchestrator,
         "run_sync_stage",
@@ -59,7 +55,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     )
     monkeypatch.setattr(orchestrator, "run_download_stage", stage("download"))
     monkeypatch.setattr(orchestrator, "run_transcription_stage", stage("transcribe"))
-    monkeypatch.setattr(orchestrator, "run_summarization_stage", summarize)
     monkeypatch.setattr(orchestrator, "run_embedding_stage", stage("embed"))
     monkeypatch.setattr(orchestrator, "filter_episode", lambda *args: [dict(EPISODE)])
     return recorded
@@ -68,7 +63,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_all_stages_run_in_order_by_default(calls: list[str]) -> None:
     failures = asyncio.run(run_pipeline(podcast_id=1, feed_url="https://feed"))
 
-    assert calls == ["sync", "download", "transcribe", "summarize", "embed"]
+    assert calls == ["sync", "download", "transcribe", "embed"]
     assert failures == []
 
 
@@ -84,16 +79,16 @@ def test_only_requested_stages_run(calls: list[str]) -> None:
     assert calls == ["embed"]
 
 
-def test_summary_runs_with_the_transcription_stage(calls: list[str]) -> None:
+def test_transcription_stage_runs_alone_when_requested(calls: list[str]) -> None:
     asyncio.run(run_pipeline(podcast_id=1, stages=["format_transcript"]))
 
-    assert calls == ["transcribe", "summarize"]
+    assert calls == ["transcribe"]
 
 
 def test_force_runs_every_stage_whatever_was_requested(calls: list[str]) -> None:
     asyncio.run(run_pipeline(podcast_id=1, stages=["embed"], force=True))
 
-    assert calls == ["download", "transcribe", "summarize", "embed"]
+    assert calls == ["download", "transcribe", "embed"]
 
 
 def test_nothing_runs_when_no_episode_matches(
