@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-08 | Files scanned: 22 (tests/*.py, no __init__), coverage re-run | Token estimate: ~2000 -->
+<!-- Generated: 2026-12-08 | Files scanned: 21 (tests/*.py, no __init__), coverage re-run | Token estimate: ~2000 -->
 
 # Testing
 
@@ -88,8 +88,8 @@ from the measure.
 
 | State         | Modules                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------- |
-| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/service`, `query/config`, `query/transcript_turns`, `llm/openai`, `transcription/gemini_transcript`, `retry_config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*` |
-| Partial       | `db/database` (70%), `storage/cloud` (71%), `ingestion/sync_episodes` (43%), `query/postprocessors` (36%) |
+| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/config`, `query/transcript_turns`, `llm/openai`, `transcription/gemini_transcript`, `retry_config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*` |
+| Partial       | `query/service` (80%), `storage/base` (79%), `db/database` (70%), `storage/cloud` (71%), `ingestion/sync_episodes` (43%), `query/postprocessors` (36%) |
 | Barely or not | `ingestion/audio_scrap` (18%), `db/qdrant_client` (22%), `pipeline/stages` (25%), `embedder/embed` (25%), `transcription/summarize` (31%), `evaluation/` (0%), `mcp/server` (0%) |
 
 ## What is left, and how to reach it

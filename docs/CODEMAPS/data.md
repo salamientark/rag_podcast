@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-08 | Files scanned: 11 (src/db, src/storage, alembic/versions) | Token estimate: ~1300 -->
+<!-- Generated: 2026-12-08 | Files scanned: 14 (src/db, src/storage, alembic/versions) | Token estimate: ~1300 -->
 
 # Data
 
