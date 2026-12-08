@@ -1,10 +1,9 @@
-<!-- Generated: 2026-12-01 | Files scanned: 11 (src/db, src/storage, alembic/versions) | Token estimate: ~1000 -->
+<!-- Generated: 2026-12-08 | Files scanned: 14 (src/db, src/storage, alembic/versions) | Token estimate: ~1300 -->
 
 # Data
 
 Three stores: Postgres (truth for episodes and stages), an S3-compatible
-bucket (files), Qdrant (vectors). Contracts: `src/CLAUDE.md` § "Contracts /
-Invariants", `src/db/CLAUDE.md`, `src/storage/CLAUDE.md`.
+bucket (files), Qdrant (vectors).
 
 ## Postgres (`src/db/models.py`, `src/db/database.py`)
 
@@ -80,8 +79,9 @@ One point per transcript chunk.
 Storage classes (`src/storage/`): `BaseStorage` (abstract: `file_exist`,
 `save_file`, `create_episode_workspace`, `_get_absolute_filename`),
 `LocalStorage`, `CloudStorage` (boto3, any S3-compatible provider; also
-`object_url`, `key_from_url`, `object_exists`). `get_cloud_storage()` builds a
-new `CloudStorage` (and reads the `BUCKET_*` variables) on every call.
+`object_url`, `key_from_url`, `object_exists`). `get_cloud_storage()` returns one
+cached `CloudStorage` (`lru_cache`): the `BUCKET_*` variables are read on the
+first call.
 
 A path column may hold a local path or a bucket URL. Code that needs the file
 on disk goes through `resolve_local_transcript`, never opens the column value

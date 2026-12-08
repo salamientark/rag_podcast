@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
+<!-- Generated: 2026-12-08 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~2000 -->
 
 # Dependencies
 
@@ -33,7 +33,7 @@ Template: `.env.example`. Names below are the ones the code reads.
 | `OPENAI_API_KEY`                           | pipeline            |                                                     |
 | `VOYAGE_API_KEY`                           | pipeline, MCP       |                                                     |
 | `COHERE_API_KEY`                           | MCP                 | the query service refuses to start without it       |
-| `ANTHROPIC_API_KEY`                        | chat CLI            |                                                     |
+| `ANTHROPIC_API_KEY`                        | chat CLI, `src/evaluation` |                                                     |
 | `JWT_PUBLIC_KEY_PATH`                      | MCP                 | PEM file read at import of `src/mcp/config.py`      |
 
 Model selection, all optional, defaults in `src/model_config.py`:
@@ -59,8 +59,16 @@ Pipeline client request timeouts (constants, not env): Gemini 20 min
 Voyage 120 s (`VOYAGE_REQUEST_TIMEOUT_SECONDS`, `src/embedder/embed.py`),
 OpenAI 300 s (`OPENAI_REQUEST_TIMEOUT_SECONDS`, `src/llm/openai.py`).
 
-In `.env.example` but read by no code in `src/`: `DATABASE_URL` (SQLite era),
-`FEED_URL` (feeds are now rows of `podcasts`), `LANGFUSE_*`.
+In `.env.example` but read by no code in `src/`:
+
+- `POSTGRES_PORT`, `POSTGRES_HOST`, `BACKEND_USER_NAME`,
+  `BACKEND_USER_PASSWORD`, `BACKEND_DB_NAME`: the parts `.env.example`
+  assembles `BACKEND_URL` from; `scripts/init_postgres.sh` reads the port,
+  user and database names to create a local database.
+- `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_BASE_URL`: tracing
+  for the evaluation script (`scripts/evaluate_ragas/`).
+- `DATABASE_URL` (SQLite era) and `FEED_URL` (feeds are now rows of
+  `podcasts`): unused.
 
 The UI has its own template, `ui/.env.example`:
 
@@ -92,7 +100,7 @@ template for the answer route, which is not built yet.
 
 | Workflow                       | Trigger                         | Does                                                   |
 | ------------------------------ | ------------------------------- | ------------------------------------------------------ |
-| `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor) |
+| `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor); `ui` job: `pnpm lint`, `typecheck`, `test`, `build` |
 | `.github/workflows/deploy.yml` | `CI` succeeded on a push to `main` | `flyctl deploy` of the MCP server; Vercel job is off (`if: false`) |
 
 - **Fly.io** (`fly.toml`): app `rag-podcast`, region `cdg`, one shared-CPU
@@ -101,5 +109,4 @@ template for the answer route, which is not built yet.
 - **Image** (`Dockerfile`): `python:3.13-slim`, `uv sync --frozen --no-dev`,
   copies `src/` only, writes `$PUBLIC_KEY_PEM` to `public_key.pem` at start,
   runs `python -m src.mcp.server --host 0.0.0.0 --port $PORT`.
-- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile;
-  `src/CLAUDE.md` is written as its contract reference.
+- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile.
