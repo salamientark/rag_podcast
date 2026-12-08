@@ -46,8 +46,9 @@ writing a `CLAUDE.md` anywhere). The part that matters everywhere:
 - A rule added because of a mistake names the mistake.
 - When a section here passes about 40 lines and concerns one directory, it
   moves to that directory's `CLAUDE.md` and leaves a one-line pointer here, so
-  unrelated work does not pay for it. `.claude/` is not tracked: nothing the
-  repo relies on goes there.
+  unrelated work does not pay for it. `.claude/` is ignored except
+  `.claude/settings.json` (the shared format hook): nothing else the repo
+  relies on goes there.
 
 ## Where work goes
 

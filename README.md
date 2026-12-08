@@ -59,7 +59,7 @@ cd ui && pnpm biome check .
 | `docs/adr/`           | Decisions that are hard to reverse, and why       |
 | `docs/specs/`         | What is being built                               |
 | `docs/reports/`       | What spikes, evaluations and reviews found        |
-| `docs/brainstorm/`    | Thinking not yet decided                          |
+| `docs/brainstorm/`    | Thinking not yet decided (no file yet)            |
 
 Changes go through a branch and a pull request: a merge to `main` deploys the
 MCP server.

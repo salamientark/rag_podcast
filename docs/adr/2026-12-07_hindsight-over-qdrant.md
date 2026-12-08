@@ -10,13 +10,15 @@ report, which was to keep Qdrant.
 
 ## Why, against the report
 
-The spike ran Hindsight with weaker models than Qdrant: local `BAAI/bge-m3`
-embeddings and the local `hs-rerank-1` reranker on CPU, against `voyage-3.5`
-and Cohere `rerank-v3.5`. With that handicap Hindsight still tied Qdrant on
-cross-episode answer support (74.3% against 78.4%, a 7-7 tie by question) while
-returning about a third of the text (7k tokens against 20k). The owner's
-judgement is that with the same models as Qdrant it should do better, and that
-a higher running cost is acceptable for that.
+The spike ran Hindsight with local models on CPU (`BAAI/bge-m3` embeddings,
+the `hs-rerank-1` reranker), against Qdrant's hosted `voyage-3.5` and Cohere
+`rerank-v3.5`. In that setup Hindsight tied Qdrant on cross-episode answer
+support (74.3% against 78.4%, a 7-7 tie by question) while returning about a
+third of the text (7k tokens against 20k). It was behind on single-episode
+questions (hit at 5: 72.1% against 90.7%, p = 0.057) and slightly behind on
+episode coverage (91.7% against 97.4%). The owner's judgement is that the local
+models were a handicap, that with the same models as Qdrant Hindsight should do
+better, and that a higher running cost is acceptable for that.
 
 This is a bet, not a measured result: Hindsight with the hosted models was
 never run. The migration spec makes proving it the second step, before any data

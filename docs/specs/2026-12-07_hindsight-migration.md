@@ -44,18 +44,22 @@ from it in production at an acceptable latency, and Qdrant is no longer read.
   `.claude/worktrees/hindsight-spike`, not merged and not pushed. It is
   throwaway quality. Reuse by copying what is needed, not by merging the branch:
   - `scripts/hindsight_spike/docker-compose.hindsight.yml`: pinned local
-    instance (image by digest, ports on 127.0.0.1, named volumes).
-  - `hindsight_client.py`, `hindsight_usage.py`: REST client over `httpx`, wait
-    for processing through the operations list, token and cost accounting.
+    instance (image tag `1.3.1`, ports on 127.0.0.1, named volumes).
+  - `hindsight_client.py`, `hindsight_usage.py`: REST client over `httpx`
+    (a transitive dependency today: add it to `pyproject.toml` if the client
+    moves into `src/`), wait for processing through the operations list, token
+    and cost accounting.
   - `ingest_hindsight.py`, `query_hindsight.py`, `run_baseline.py`: runners.
-  - `metrics.py`, `questions.py`, `score.py`, `judge_set_b.py` and their tests:
-    the evaluation. Keep it working; it is how each step below is checked.
+  - `metrics.py`, `questions.py`, `score.py`, `judge_set_b.py`, and the tests
+    `tests/test_hindsight_spike_*.py` (none covers `judge_set_b.py`): the
+    evaluation. Keep it working; it is how each step below is checked.
 - A stopped container `rag-podcast-hindsight` and two volumes exist on this
   machine: `rag-podcast-hindsight-data` (three banks holding episodes 461, 462,
   464, 468, 469 of Le rendez-vous Jeux) and `rag-podcast-hindsight-models`
   (4.2 GB, includes bge-m3, slow to download again). Start it from the spike
-  worktree: `docker compose --env-file /home/madlab/Code/rag_podcast/.env -f
-  scripts/hindsight_spike/docker-compose.hindsight.yml up -d`.
+  worktree: `docker compose --env-file ../../../.env -f
+  scripts/hindsight_spike/docker-compose.hindsight.yml up -d` (the `.env` of
+  the main checkout).
 - `data/` and `.env` exist only in the main checkout, not in worktrees.
 
 ## What the spike established
@@ -77,7 +81,9 @@ Facts to build on:
   `rerank-v3.5`. Hindsight with the hosted pair was **never run**.
 - The 54 s query time comes from the local reranker on CPU.
 - The memory bank in `verbatim` mode (one LLM call per chunk) and in `chunks`
-  mode (no LLM) scored the same. Paid extraction has shown no benefit so far.
+  mode (no LLM) scored the same on set A and on set B episode coverage. Set B
+  answer support was judged for `verbatim` only. Paid extraction has shown no
+  benefit so far.
 - The knowledge bank is fast and clearly worse on cross-episode questions.
 - Ingest in `verbatim` costs about $0.03 to $0.05 per episode at list price
   with `gemini-3.1-flash-lite`, 4 to 5.5 minutes per episode one call at a time.
@@ -96,7 +102,7 @@ Ask once at the start. Use the default if there is no answer.
 | --- | --- |
 | Where Hindsight runs in production | Not decided. Propose options with cost before building (see step 5). The current Fly machine is 1 shared CPU and 512 MB: it cannot host Hindsight |
 | Embeddings and reranker | Voyage `voyage-3.5` and Cohere `rerank-v3.5`, the owner's stated intent, if Hindsight supports them (step 1) |
-| Extraction mode | `chunks` (no LLM), since `verbatim` showed no gain; revisit after step 2 |
+| Extraction mode | `chunks` (no LLM), since `verbatim` showed no gain where both were measured; step 2 measures the answer support of `chunks` against `verbatim` |
 | LLM for extraction, if any | Gemini, cheapest flash model the key can call. The key in `.env` is on the free tier (15 requests a minute); a paid key is needed for a full ingest |
 | Cohere key | The key in `.env` is a trial key, 10 calls a minute. Production needs a paid key whatever the search system |
 | Spend ceiling | None set: measure on the 5 spike episodes, project, then wait for the owner's word before a full ingest |
@@ -123,16 +129,26 @@ would send transcripts to a new third party.
    `data/episodes.csv`. The Postgres `episodes` table has `published_date`
    (`src/db/models.py`). Ingest every episode with its date.
 4. **Design the integration**, then get the owner's agreement before coding:
-   - Pipeline: a Hindsight ingest stage. `src/pipeline/stages.py` is at 592
-     lines, so the new stage goes in its own file. It must be idempotent
+   - Pipeline: a Hindsight ingest stage. `src/pipeline/stages.py` is at 584
+     lines (limit 600), so the new stage goes in its own file. It must be idempotent
      (`document_id` = podcast slug plus episode number) and must survive a
-     failed episode.
+     failed episode. Decide whether it replaces the `embed` stage or follows
+     it: episode selection (`src/pipeline/orchestrator.py`,
+     `src/pipeline/__main__.py`) and the readiness check of `ask_podcast`
+     (`src/mcp/tools/ask_podcast.py`) test `ProcessingStage.EMBEDDED`, and a new
+     `ProcessingStage` value is a Postgres enum change, so an alembic migration.
    - Query: `PodcastQueryService` in `src/query/service.py` is the seam; the MCP
      tools call it. Keep its output contract so the MCP tools and the UI do not
      change. Decide what happens to the temporal sort and to the podcast and
-     episode filters (Hindsight filters by tag).
+     episode filters (Hindsight filters by tag). The cutover setting belongs with
+     the `QDRANT_*` settings in `src/query/config.py`;
+     `tests/test_query_service.py` is the contract test. Qdrant is also named or
+     used directly in `src/mcp/prompts.py` (prompt text), `src/query/__main__.py`
+     (chat CLI), `scripts/reset_episodes.py` (deletes an episode's points) and
+     `docker-compose.yml`.
    - Config: model names go in `src/model_config.py`, new variables in
-     `.env.example` and `docs/CODEMAPS/dependencies.md`.
+     `.env.example` and `docs/CODEMAPS/dependencies.md`, production secrets in
+     the header of `fly.toml`.
 5. **Production hosting.** Hindsight is stateful: PostgreSQL inside the
    container, a data volume, a model volume if anything runs locally. Give the
    owner two or three options with monthly cost (a separate Fly app with a

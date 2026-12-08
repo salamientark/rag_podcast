@@ -8,7 +8,9 @@ Written 2026-12-04. For one agent working alone. Read the whole file before star
 Filed here on 2026-12-08. The body is unchanged and names the paths of the day
 it was written: `docs/hindsight-spike/REPORT.md` is now
 `docs/reports/2026-12-07_hindsight-spike.md`, and the `CLAUDE.md` files under
-`src/` it names were deleted on 2026-12-08.
+`src/` it names were deleted on 2026-12-08. The report is now tracked, against
+what the body asks: it holds no transcript text, and its raw data stays
+untracked.
 
 ## Goal
 

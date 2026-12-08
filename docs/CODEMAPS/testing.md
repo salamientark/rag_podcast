@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 20 (tests/*.py, no __init__), coverage not re-run | Token estimate: ~950 -->
+<!-- Generated: 2026-12-08 | Files scanned: 22 (tests/*.py, no __init__), coverage re-run | Token estimate: ~2000 -->
 
 # Testing
 
@@ -52,6 +52,7 @@ One file per subject in `tests/`, flat.
 | `test_retry_config.py`          | `retry_config.py`: default, blank, invalid, range; a bad value stops every client factory; SDK attempt semantics at 1 and N attempts, Gemini 504 not retried |
 | `test_summary_stage.py`         | Summarization stage: transcript read through the resolver, stores stubbed |
 | `test_transcript_paths.py`      | Local path vs bucket URL resolution                                       |
+| `test_transcript_turns.py`      | `query/transcript_turns.py`: transcript parsing into turns, chunk splitting, fragment location |
 
 ## Patterns in use
 
@@ -80,33 +81,33 @@ One file per subject in `tests/`, flat.
 - `tiktoken` downloads its encoding on first use and caches it: the chunker
   tests need the network once per machine.
 
-## Coverage (2026-12-01: 51% of `src/`, 220 tests)
+## Coverage (2026-12-08: 59% of `src/`, 343 tests)
 
 Floor: `fail_under = 48` in `pyproject.toml`. `__main__.py` CLIs are excluded
 from the measure.
 
 | State         | Modules                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------- |
-| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/service`, `query/config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*` |
-| Partial       | `db/database` (70%), `storage/cloud` (69%), `ingestion/sync_episodes` (43%), `query/postprocessors` (36%) |
-| Barely or not | `pipeline/stages` (10%), `embedder/embed` (16%), `ingestion/audio_scrap` (18%), `db/qdrant_client` (22%), `transcription/` (22–31%), `llm/openai` (22%), `evaluation/` (0%), `mcp/server` (0%) |
+| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/service`, `query/config`, `query/transcript_turns`, `llm/openai`, `transcription/gemini_transcript`, `retry_config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*` |
+| Partial       | `db/database` (70%), `storage/cloud` (71%), `ingestion/sync_episodes` (43%), `query/postprocessors` (36%) |
+| Barely or not | `ingestion/audio_scrap` (18%), `db/qdrant_client` (22%), `pipeline/stages` (25%), `embedder/embed` (25%), `transcription/summarize` (31%), `evaluation/` (0%), `mcp/server` (0%) |
 
 ## What is left, and how to reach it
 
-1,145 statements uncovered; 80% needs about 680 more. In order of gain:
+1,018 of 2,465 statements uncovered; 80% needs about 525 more. In order of gain:
 
-- **`pipeline/stages` (238)**: each wrapper mixes provider call, file write and
+- **`pipeline/stages` (195)**: each wrapper mixes provider call, file write and
   database update. Stub `get_cloud_storage`, the provider function and use
   `memory_db`; a split into one file per stage would make this simpler and is
   due anyway (size rule).
-- **`embedder/embed` (159)**: stub `embed_text` (Voyage) and the Qdrant
+- **`embedder/embed` (145)**: stub `embed_text` (Voyage) and the Qdrant
   helpers, or run them against an in-memory `QdrantClient`; `tmp_path` for the
   `.npy` cache. The three-tier cache logic is the part worth testing.
 - **`ingestion/audio_scrap` (164)**: stub `requests`; `memory_db` + `tmp_path`.
 - **`db/qdrant_client` (113)**: `get_qdrant_client` builds a client from env;
   point it at `QdrantClient(location=":memory:")`.
 - **`ingestion/sync_episodes` (70)**: RSS parsing, from a small feed fixture.
-- **`transcription/` (71)**, **`llm/openai` (32)**: thin provider wrappers.
-  Stub the client; low value per test.
+- **`transcription/summarize` (24)**: thin provider wrapper. Stub the client;
+  low value per test.
 - **`evaluation/` (107)**: operator tooling, depends on dev-only packages.
   Candidate for `omit` rather than tests.

@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-03 | Files scanned: 16 (src/pipeline, src/ingestion, src/transcription, src/embedder) | Token estimate: ~1000 -->
+<!-- Generated: 2026-12-08 | Files scanned: 16 (src/pipeline, src/ingestion, src/transcription, src/embedder) | Token estimate: ~1450 -->
 
 # Pipeline
 
@@ -53,7 +53,8 @@ an empty list is a clean run.
 
 ## Failure handling
 
-- Each stage wrapper returns `(succeeded, failed)`. Failed episodes leave the
+- Each stage wrapper after sync returns `(succeeded, failed)`; `run_sync_stage`
+  returns nothing. Failed episodes leave the
   list; the next stage only sees the survivors.
 - A failed transcription or embedding sets `ERROR` on the episode. A failed
   download or summary does not change the stage.

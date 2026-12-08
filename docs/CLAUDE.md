@@ -46,10 +46,11 @@ Where each kind of fact goes: root `CLAUDE.md` § "Where a fact goes".
 
 ## Directory `CLAUDE.md` files
 
-Each module under `src/` has its own `CLAUDE.md`, and `src/CLAUDE.md` holds the
-contracts that span modules. They were all deleted on 2026-12-08 and are
-rebuilt from scratch: a module gets its file in the change that reworks it, not
-before, because such a file loads automatically and is trusted as current.
+Each module under `src/` gets its own `CLAUDE.md`, and `src/CLAUDE.md` will hold
+the contracts that span modules. None exists today: they were all deleted on
+2026-12-08 and are rebuilt from scratch. A module gets its file in the change
+that reworks it, not before, because such a file loads automatically and is
+trusted as current.
 `ui/CLAUDE.md` is the frontend's.
 
 Template, at most 60 lines:
