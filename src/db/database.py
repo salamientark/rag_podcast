@@ -210,7 +210,7 @@ def fetch_db_episodes() -> list[Dict[str, Any]]:
 
 
 def get_episode_from_date(
-    date_start_str: str, days: Optional[int] = 1
+    date_start_str: str, days: int = 1
 ) -> Optional[list[Dict[str, Any]]]:
     """Fetch episodes from the database by published date range.
 

@@ -7,7 +7,7 @@ This package contains all database-related functionality including:
 - Alembic migration support
 
 Structure:
-- models.py: SQLAlchemy ORM models (Episode, TimestampMixin)
+- models.py: SQLAlchemy ORM models (Podcast, Episode, ProcessingStage, TimestampMixin)
 - database.py: Database connection, engine, and session factory
 - qdrant_client.py: Qdrant vector database client and utilities
 - __init__.py: Package initialization and exports

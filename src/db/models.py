@@ -1,8 +1,8 @@
 """SQLAlchemy models of the backend Postgres: `podcasts` and `episodes`.
 
 The schema these models describe is created by the baseline migration in
-`alembic/versions/`; `tests/test_schema_baseline.py` fails when the two
-disagree.
+`alembic/versions/`; `tests/test_schema_baseline.py` runs Alembic's own diff
+(types, nullability, server defaults) and fails when the two disagree.
 """
 
 from datetime import datetime, timezone
@@ -188,7 +188,11 @@ class Episode(Base, TimestampMixin):
 
     # Identity
     uuid = Column(Uuid(as_uuid=False), primary_key=True)
-    podcast_id = Column(Integer, ForeignKey("podcasts.id"), nullable=False)
+    podcast_id = Column(
+        Integer,
+        ForeignKey("podcasts.id", name="fk_episodes_podcast_id"),
+        nullable=False,
+    )
     episode_id = Column(Integer, nullable=False)
     guid = Column(String, nullable=False)
 

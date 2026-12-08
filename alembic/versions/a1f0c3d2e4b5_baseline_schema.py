@@ -2,8 +2,10 @@
 
 Replaces the six migrations that grew the first schema (90dfcd298097 to
 c41d7a9e2b10). It applies to an empty database only: the old tables, the
-`alembic_version` table and the `processingstage` enum type are dropped first,
-and the sync fills the new tables again.
+`alembic_version` table and the `processingstage` enum type must be dropped by
+hand before it runs (steps in docs/CODEMAPS/data.md, "Moving an existing
+database to the baseline"). `upgrade()` refuses to run when `episodes` or
+`podcasts` already exists. The sync then fills the new tables again.
 
 Revision ID: a1f0c3d2e4b5
 Revises:
@@ -54,8 +56,24 @@ def _timestamps() -> list[sa.Column]:
     ]
 
 
+def _refuse_old_schema() -> None:
+    """Fail with the remedy when a table of the old schema is still there."""
+    if op.get_context().as_sql:  # offline `--sql` mode has no database to inspect
+        return
+    present = set(sa.inspect(op.get_bind()).get_table_names())
+    old = sorted(present & {"episodes", "podcasts"})
+    if old:
+        raise RuntimeError(
+            f"Table(s) {', '.join(old)} already exist. This baseline needs an "
+            "empty database: drop episodes, podcasts, alembic_version and the "
+            "processingstage type first (docs/CODEMAPS/data.md, 'Moving an "
+            "existing database to the baseline'). Do not use `alembic stamp`."
+        )
+
+
 def upgrade() -> None:
     """Create `podcasts` and `episodes`."""
+    _refuse_old_schema()
     op.create_table(
         "podcasts",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),

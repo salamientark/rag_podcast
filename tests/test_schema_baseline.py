@@ -2,15 +2,20 @@
 
 from datetime import datetime, timedelta, timezone
 from importlib import util
+from io import StringIO
 from pathlib import Path
 from types import ModuleType
+from typing import Iterator
 
 import pytest
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateTable
 
+from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from src.db.models import Base, Episode, Podcast, ProcessingStage
@@ -28,41 +33,25 @@ def _load_baseline() -> ModuleType:
     return module
 
 
-def _describe(engine: Engine) -> dict[str, dict]:
-    """Reduce a database to what the models and the migration must agree on."""
-    inspector = inspect(engine)
-    return {
-        table: {
-            "columns": {
-                column["name"]: column["nullable"]
-                for column in inspector.get_columns(table)
-            },
-            "unique": sorted(
-                tuple(sorted(constraint["column_names"]))
-                for constraint in inspector.get_unique_constraints(table)
-            ),
-            "checks": sorted(
-                constraint["name"]
-                for constraint in inspector.get_check_constraints(table)
-            ),
-            "foreign_keys": sorted(
-                (tuple(key["constrained_columns"]), key["referred_table"])
-                for key in inspector.get_foreign_keys(table)
-            ),
-        }
-        for table in sorted(inspector.get_table_names())
-    }
+def _postgres_ddl_lines(sql: str) -> set[str]:
+    """Each column and constraint line of the CREATE TABLEs, order ignored."""
+    lines = (line.strip().rstrip(",;") for line in sql.splitlines())
+    return {line for line in lines if line and not line.startswith("--")}
 
 
 @pytest.fixture
-def migrated() -> Engine:
+def migrated() -> Iterator[Engine]:
     """An in-memory database built by running the baseline migration."""
     engine = create_engine("sqlite:///:memory:")
-    baseline = _load_baseline()
+    _upgrade(engine)
+    yield engine
+    engine.dispose()
+
+
+def _upgrade(engine: Engine) -> None:
     with engine.begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
-            baseline.upgrade()
-    return engine
+            _load_baseline().upgrade()
 
 
 def test_baseline_is_the_only_migration() -> None:
@@ -73,10 +62,66 @@ def test_baseline_is_the_only_migration() -> None:
 
 
 def test_baseline_creates_what_the_models_describe(migrated: Engine) -> None:
+    with migrated.connect() as connection:
+        context = MigrationContext.configure(
+            connection, opts={"compare_type": True, "compare_server_default": True}
+        )
+        assert compare_metadata(context, Base.metadata) == []
+
+
+def test_baseline_names_the_same_constraints_as_the_models(migrated: Engine) -> None:
     from_models = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(from_models)
+    try:
+        for table in ("podcasts", "episodes"):
+            migrated_inspector, model_inspector = (
+                inspect(migrated),
+                inspect(from_models),
+            )
+            for getter in (
+                "get_foreign_keys",
+                "get_unique_constraints",
+                "get_check_constraints",
+            ):
+                names = [
+                    sorted(str(c["name"]) for c in getattr(i, getter)(table))
+                    for i in (migrated_inspector, model_inspector)
+                ]
+                assert names[0] == names[1], (table, getter)
+    finally:
+        from_models.dispose()
 
-    assert _describe(migrated) == _describe(from_models)
+
+def test_baseline_has_the_postgres_ddl_of_the_models() -> None:
+    """Catches what SQLite cannot: timestamptz vs timestamp, VARCHAR lengths."""
+    dialect = postgresql.dialect()
+    output = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": output}
+    )
+    with Operations.context(context):
+        _load_baseline().upgrade()
+    from_models = "".join(
+        str(CreateTable(table).compile(dialect=dialect))
+        for table in Base.metadata.sorted_tables
+    )
+
+    assert _postgres_ddl_lines(output.getvalue()) == _postgres_ddl_lines(from_models)
+
+
+@pytest.mark.parametrize("old_table", ["episodes", "podcasts"])
+def test_upgrade_refuses_a_database_that_still_has_the_old_tables(
+    old_table: str,
+) -> None:
+    engine = create_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f"CREATE TABLE {old_table} (id INTEGER)")
+
+        with pytest.raises(RuntimeError, match="data.md"):
+            _upgrade(engine)
+    finally:
+        engine.dispose()
 
 
 def test_baseline_stage_values_are_the_enum_values() -> None:
