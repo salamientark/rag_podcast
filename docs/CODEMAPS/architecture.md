@@ -3,7 +3,7 @@
 # Architecture
 
 French-language podcast RAG. Python 3.13 backend (`src/`, 55 files, ~9.3k
-lines) plus a Next.js frontend (`ui/`). Contracts: `src/CLAUDE.md`.
+lines) plus a Next.js frontend (`ui/`).
 
 ## Two runtimes, three stores
 

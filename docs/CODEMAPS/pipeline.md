@@ -4,7 +4,7 @@
 
 Offline processing of episodes, RSS feed to searchable vectors. Orchestrator:
 `src/pipeline/orchestrator.py` (`run_pipeline`). Stage wrappers:
-`src/pipeline/stages.py`. Contracts: `src/pipeline/CLAUDE.md`.
+`src/pipeline/stages.py`.
 
 ## Stages
 

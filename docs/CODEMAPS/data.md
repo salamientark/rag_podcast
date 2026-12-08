@@ -3,8 +3,7 @@
 # Data
 
 Three stores: Postgres (truth for episodes and stages), an S3-compatible
-bucket (files), Qdrant (vectors). Contracts: `src/CLAUDE.md` § "Contracts /
-Invariants", `src/db/CLAUDE.md`, `src/storage/CLAUDE.md`.
+bucket (files), Qdrant (vectors).
 
 ## Postgres (`src/db/models.py`, `src/db/database.py`)
 

@@ -1,4 +1,8 @@
-# Review issues tracker
+# Code review of 2026-12-01
+
+Frozen on 2026-12-08 when filed as a report: the boxes below are no longer
+ticked. Paths are those of the day of the review; the `CLAUDE.md` and
+`README.md` files under `src/` it names were deleted on 2026-12-08.
 
 Issues found by the code review of 2026-12-01 (branch `feat/s3-neutral-storage`
 plus the whole codebase). One line per issue: tick the box when it is fixed and

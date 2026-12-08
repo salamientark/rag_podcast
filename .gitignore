@@ -51,3 +51,9 @@ htmlcov/
 
 # Personal Claude Code settings (the shared ones are .claude/settings.json)
 .claude/settings.local.json
+
+# Raw data behind a report: same-stem directory next to it, never tracked
+docs/reports/*/
+
+# Local Claude Code state (worktrees, rules, local settings)
+.claude/

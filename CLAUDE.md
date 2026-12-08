@@ -1,45 +1,65 @@
 # rag_podcast — Claude Code Instructions
 
-Repo-wide guidance. Subtree rules live next to the code:
-`src/CLAUDE.md` (backend contracts and invariants, review-grade), one
-`src/<module>/CLAUDE.md` per backend module, and `ui/CLAUDE.md` (Next.js
-frontend).
+Rules that apply to any change in this repo. The backend is being reworked from
+its roots: this file is short on purpose and grows as rules appear.
 
-`AGENTS.md` is gitignored in this repo: anything a teammate or a reviewer
-must see goes in a `CLAUDE.md` or in `docs/`, never only there.
+## Where a fact goes
 
-## Codebase orientation
+One home per kind of fact. Before writing something down, find its row.
 
-Before exploring the tree, read the codemaps in `docs/CODEMAPS/`. Prefer the
-relevant codemap over grepping when getting your bearings:
+| You have…                                                | It goes in                  |
+| -------------------------------------------------------- | --------------------------- |
+| A rule that applies to any change, anywhere in the repo  | This file                   |
+| A rule that applies only under one directory             | That directory's `CLAUDE.md` |
+| A term and what it means                                 | `CONTEXT.md`                |
+| Where something lives, how parts connect                 | `docs/CODEMAPS/`            |
+| A decision that is hard to reverse, and why              | `docs/adr/`                 |
+| What to build next                                       | `docs/specs/`               |
+| What a spike, an evaluation or a review found            | `docs/reports/`             |
+| Thinking not yet decided                                 | `docs/brainstorm/`          |
+| How one function behaves                                 | Its docstring               |
 
-| File              | Scope                                                              |
-| ----------------- | ------------------------------------------------------------------ |
-| `architecture.md` | Layers, entry points, module map, request and data flow            |
-| `pipeline.md`     | Processing stages, CLI flags, per-stage reads and writes, failures |
-| `data.md`         | Postgres schema, migrations, Qdrant collection, file and key layout |
-| `dependencies.md` | External services, env vars, packages, CI and deploy               |
-| `testing.md`      | Test layout, markers, fixtures, what is and is not covered         |
+Read `CONTEXT.md` for the project's vocabulary and use its terms. Read the
+relevant map in `docs/CODEMAPS/` before exploring the tree.
 
-The codemaps say _where_ things are. The module `CLAUDE.md` files say _why_
-and carry the contracts; they are the deep layer. Load one when you are about
-to change that module.
+## Documents
 
-Refresh the codemaps with `/update-codemaps` after a structural change (new
-module, new stage, new table or column, new env var, new external service).
-Update rules: `docs/CODEMAPS/README.md`.
+Full rules: `docs/CLAUDE.md` (loads when working under `docs/`; read it before
+writing a `CLAUDE.md` anywhere). The part that matters everywhere:
+
+- A file with no date in its name (`CLAUDE.md`, `CONTEXT.md`, the codemaps)
+  describes the current state. When it disagrees with the code, the code is
+  right and the file is fixed in the same change.
+- A file named `YYYY-MM-DD_slug.md` (everything in `docs/brainstorm/`,
+  `docs/specs/`, `docs/reports/`, `docs/adr/`) is true as of that date. Find it
+  by its name and its `Status:` line before opening it.
+- The `CLAUDE.md` files under `src/` were deleted on 2026-12-08. A module gets
+  a new one in the change that reworks it, not before: such a file loads
+  automatically and is trusted as current.
+
+## Growing this file
+
+- This file holds rules, not descriptions. Test for a line: would an agent do
+  something wrong without it? If it only informs, it belongs in a codemap.
+- A rule states its reason in the same sentence, so it can be judged in a case
+  it did not foresee and retired when the reason is gone.
+- A rule added because of a mistake names the mistake.
+- When a section here passes about 40 lines and concerns one directory, it
+  moves to that directory's `CLAUDE.md` and leaves a one-line pointer here, so
+  unrelated work does not pay for it. `.claude/` is not tracked: nothing the
+  repo relies on goes there.
 
 ## Where work goes
 
 - **`src/`** — Python backend. Two runtimes share it: the offline pipeline
-  (`python -m src.pipeline`, run by hand, writes Postgres, Qdrant and the
-  bucket) and the MCP server (`python -m src.mcp.server`, deployed on Fly.io,
-  read-only over the same three stores).
+  (`python -m src.pipeline`, run by hand, writes the stores) and the MCP server
+  (`python -m src.mcp.server`, deployed on Fly.io, read-only over the same
+  stores).
 - **`ui/`** — Next.js frontend (episode pages and player). Stateless: no
   login and no database. It talks to the MCP server and never imports from
   `src/`.
-- **`scripts/`** — one-off operator tools (migration, reprocessing, RAGAS
-  evaluation). Not imported by `src/`, not shipped in the image.
+- **`scripts/`** — one-off operator tools. Not imported by `src/`, not shipped
+  in the image.
 - **`alembic/`** — schema migrations for the backend Postgres.
 
 The Docker image ships `src/` only. Code the MCP server needs at runtime must
@@ -49,7 +69,7 @@ live there.
 
 ```bash
 uv run pytest                       # unit tests: hermetic, no network, no database
-uv run pytest -m integration        # needs real Postgres / Qdrant / bucket
+uv run pytest -m integration        # needs the real stores
 uv run pytest --cov                 # same, with coverage and the CI floor
 uv run ruff check . && uv run ruff format --check .
 uv run alembic upgrade head         # migrate the database BACKEND_URL points to
@@ -69,17 +89,13 @@ cd ui && pnpm biome check .
 - Coverage: 80% or more on new and changed code. The whole-repo floor is
   enforced by CI (`fail_under` in `pyproject.toml` § `tool.coverage.report`);
   raise it when coverage rises, never lower it to make a change pass.
-- Layout, fixtures and the list of untested modules: `docs/CODEMAPS/testing.md`.
+- Layout and fixtures: `docs/CODEMAPS/testing.md`.
 
 ## Code size rules
 
 For `src/` and `scripts/`: **source files ≤ 600 lines, functions ≤ 100
 lines.** When a change pushes a file past the limit, split it in the same
 change with behaviour-preserving moves.
-
-Known overage, to split the next time the file is touched:
-`src/embedder/__main__.py` (660). `src/pipeline/stages.py` (592) is at the
-edge: a new stage goes in its own file.
 
 ## Python conventions
 
@@ -88,8 +104,8 @@ edge: a new stage goes in its own file.
 - Log through `src.logger`; no `print()` outside CLI `__main__` output.
 - Model names come from `src/model_config.py`, never a string literal.
 - No new import-time side effects (`load_dotenv()`, engine creation, reading
-  key files). The existing ones are listed in `src/CLAUDE.md` § "Known
-  Broken / Tech Debt"; they are debt, not precedent.
+  key files): they make a module impossible to import in a hermetic test. The
+  existing ones are debt, not precedent.
 
 ## Formatting
 
@@ -117,8 +133,9 @@ git config core.hooksPath .githooks
 
 ## Git workflow
 
+- Never push to `main` directly. Every change goes through a branch and a pull
+  request: a green push to `main` deploys the MCP server to Fly.io (`deploy.yml`
+  runs after `CI` succeeds), so a merge to `main` is a production deploy.
 - Conventional commits: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`,
   `perf`, `ci`.
 - Never force push a branch that exists on the remote.
-- A green push to `main` deploys the MCP server to Fly.io (`deploy.yml` runs
-  after `CI` succeeds). Treat a merge to `main` as a production deploy.

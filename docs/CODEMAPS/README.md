@@ -1,38 +1,27 @@
 # CODEMAPS
 
-Orientation maps for the repo, maintained with the `update-codemaps` skill.
-
-- **Lean layer**: the `*.md` files in this directory. Terse maps: entry
-  points, modules, stages, tables, env vars, deployments. Target 500 to 2,000
-  tokens each. A refresh keeps each map's size roughly flat.
-- **Deep layer**: the `CLAUDE.md` next to the code (`src/CLAUDE.md`,
-  `src/<module>/CLAUDE.md`, `ui/CLAUDE.md`). Contracts, rationale, gotchas.
-  There is no `deep/` directory here: the repo is small enough that the module
-  files do that job.
+Orientation maps for the repo, maintained with the `update-codemaps` skill. A
+map says where things are and how they connect. It holds no rule, no rationale
+and no history: those have their own place (root `CLAUDE.md` § "Where a fact
+goes").
 
 Maps today: `architecture.md`, `pipeline.md`, `data.md`, `dependencies.md`,
-`testing.md`.
+`testing.md`. Target 500 to 2,000 tokens each.
 
-## Which layer to load
+## When to load one
 
-Load a **lean** map by default: orientation, "where does X live", planning a
-change that crosses modules.
-
-Load a module **`CLAUDE.md`** only when:
-
-1. you are about to modify files in that module,
-2. you are debugging behaviour inside it, or
-3. the lean map does not answer the question.
+Before exploring the tree: orientation, "where does X live", planning a change
+that crosses modules. Prefer the relevant map over grepping.
 
 ## Update rules
 
-- A lean map states where things are and how they connect. Rationale, history
-  and gotchas go to the module `CLAUDE.md`, not here.
-- A lean map may be regenerated from a fresh scan. Detail removed from it must
-  land in the matching module `CLAUDE.md`, never just be deleted.
+- Every statement in a map must be checkable against the code. When code and
+  map disagree, the code is right and the map is fixed in the same change.
+- A map is refreshed in the change that alters what it describes: a new module
+  or entry point, a new pipeline stage, a schema migration, a new env var or
+  external service, a change to CI or deploy. During the rework of the backend
+  the maps follow the code change by change; they are not rebuilt at the end.
+- A map may be regenerated from a fresh scan. Its size stays roughly flat.
 - Each map starts with a header comment: generation date, files scanned, token
   estimate (characters / 4). Update it on every refresh.
-- A statement in a map must be checkable against the code. When code and map
-  disagree, the code is right and the map is fixed in the same change.
-- Refresh after: a new module or entry point, a new pipeline stage, a schema
-  migration, a new env var or external service, a change to CI or deploy.
+- Map files are not dated in their name: a map is always the current state.

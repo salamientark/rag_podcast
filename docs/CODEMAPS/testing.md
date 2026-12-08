@@ -53,9 +53,6 @@ One file per subject in `tests/`, flat.
 | `test_summary_stage.py`         | Summarization stage: transcript read through the resolver, stores stubbed |
 | `test_transcript_paths.py`      | Local path vs bucket URL resolution                                       |
 
-`test_elevenlabs_preprocess.py` (untracked) skips itself: its module is not in
-the tree.
-
 ## Patterns in use
 
 - **Database**: the `memory_db` fixture (`conftest.py`) swaps

@@ -101,5 +101,4 @@ template for the answer route, which is not built yet.
 - **Image** (`Dockerfile`): `python:3.13-slim`, `uv sync --frozen --no-dev`,
   copies `src/` only, writes `$PUBLIC_KEY_PEM` to `public_key.pem` at start,
   runs `python -m src.mcp.server --host 0.0.0.0 --port $PORT`.
-- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile;
-  `src/CLAUDE.md` is written as its contract reference.
+- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile.
