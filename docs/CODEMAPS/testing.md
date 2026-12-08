@@ -39,20 +39,23 @@ One file per subject in `tests/`, flat.
 | `test_db_helpers.py`            | `validate_database_url`, stage order, constraints, date format            |
 | `test_episode_numbering.py`     | `ingestion/episode_numbering.py` + RSS sync numbering (SQLite in memory)  |
 | `test_feed_sync.py`             | RSS parsing (dates, duration, guid, channel) and how the sync recognises and refreshes an episode (`memory_db`) |
+| `test_ingestion_cli.py`         | `python -m src.ingestion`: the podcast is refreshed from the channel, not under `--dry-run` |
 | `test_gemini_client.py`         | Gemini client timeout, retry options and retried statuses (no 504), missing key, transcription uses the factory |
 | `test_local_storage.py`         | `storage/local.py` in a temporary directory                               |
 | `test_mcp_tools.py`             | The four MCP tools, key loading, service singleton, `/health`             |
 | `test_model_config.py`          | `model_config.py`: env override and defaults                              |
 | `test_naming.py`                | File names and slugs built from titles                                    |
 | `test_pipeline_orchestrator.py` | Stage selection and order in `run_pipeline`, stages stubbed; a bad `PROVIDER_MAX_ATTEMPTS` aborts before any episode update; the CLI pre-check used before `--dry-run` |
+| `test_pipeline_cli.py`          | `python -m src.pipeline`: dry-run total, exit codes 0, 1 and 2          |
+| `test_reprocess_failed.py`      | `scripts/reprocess_failed.py`: forced re-run of embedded failures, errors restored after a crash, results read back, dry run writes nothing |
 | `test_podcast_lookup.py`        | `mcp/podcast_lookup.py`, database read stubbed                            |
 | `test_point_ids.py`             | Deterministic Qdrant point ids                                            |
 | `test_postprocessors.py`        | Temporal sort of retrieved chunks                                         |
 | `test_provider_clients.py`      | Voyage and OpenAI client timeout and retry wiring, missing key returns `None`, cached OpenAI clients |
 | `test_query_service.py`         | `query/service.py` end to end on an in-memory Qdrant                      |
 | `test_retry_config.py`          | `retry_config.py`: default, blank, invalid, range; a bad value stops every client factory; SDK attempt semantics at 1 and N attempts, Gemini 504 not retried |
-| `test_schema_baseline.py`       | Baseline migration run on SQLite and compared with the models; constraints, UTC dates, stored stage values |
-| `test_stage_failures.py`        | What download, transcription and embedding write on success and on failure, stores stubbed |
+| `test_schema_baseline.py`       | Baseline migration compared with the models (Alembic diff on SQLite, Postgres DDL offline), refusal of a database holding the old tables; constraints, UTC dates, stored stage values |
+| `test_stage_failures.py`        | What download, transcription and embedding write on success and on failure, stores stubbed; every stage writer clears a recorded failure |
 | `test_transcript_paths.py`      | Local path vs bucket URL resolution                                       |
 | `test_transcript_turns.py`      | `query/transcript_turns.py`: transcript parsing into turns, chunk splitting, fragment location |
 
@@ -83,20 +86,20 @@ One file per subject in `tests/`, flat.
 - `tiktoken` downloads its encoding on first use and caches it: the chunker
   tests need the network once per machine.
 
-## Coverage (2026-12-08: 66% of `src/`, 407 tests)
+## Coverage (2026-12-08: 70% of `src/`, 438 tests)
 
-Floor: `fail_under = 60` in `pyproject.toml`. `__main__.py` CLIs are excluded
+Floor: `fail_under = 64` in `pyproject.toml`. `__main__.py` CLIs are excluded
 from the measure.
 
 | State         | Modules                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------- |
-| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/config`, `query/transcript_turns`, `llm/openai`, `transcription/gemini_transcript`, `retry_config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*`, `ingestion/sync_episodes` (90%) |
-| Partial       | `query/service` (80%), `storage/base` (79%), `db/database` (74%), `storage/cloud` (71%), `pipeline/stages` (64%), `query/postprocessors` (36%) |
+| ≥ 80%         | `chunker/`, `model_config`, `db/point_ids`, `db/models`, `ingestion/episode_numbering`, `storage/local`, `storage/transcript_paths`, `pipeline/orchestrator`, `query/config`, `query/transcript_turns`, `llm/openai`, `transcription/gemini_transcript`, `retry_config`, `mcp/config`, `mcp/podcast_lookup`, `mcp/tools/*`, `ingestion/sync_episodes` (99%) |
+| Partial       | `query/service` (80%), `storage/base` (79%), `db/database` (74%), `storage/cloud` (71%), `pipeline/stages` (71%), `query/postprocessors` (36%) |
 | Barely or not | `ingestion/audio_scrap` (18%), `db/qdrant_client` (22%), `embedder/embed` (25%), `evaluation/` (0%), `mcp/server` (0%) |
 
 ## What is left, and how to reach it
 
-811 of 2,418 statements uncovered; 80% needs about 330 more. In order of gain:
+756 of 2,500 statements uncovered; 80% needs about 260 more. In order of gain:
 
 - **`pipeline/stages` (76)**: each wrapper mixes provider call, file write and
   database update. Stub `get_cloud_storage`, the provider function and use

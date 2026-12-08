@@ -50,10 +50,21 @@ Both tables carry `created_at` / `updated_at` (`TimestampMixin`, timestamptz).
   refused on write, a read always returns an aware UTC value.
 - `Episode.podcast` is a hybrid property returning the podcast **name**.
 
-Sync recognises an episode by its `guid`, else by its `audio_url`
-(`sync_to_database`), and then brings `guid`, `audio_url`, `link`,
-`image_url` and `audio_duration_seconds` in line with the feed. The title is
-never refreshed: the audio file name is built from it.
+Sync recognises an episode by its `guid`, else by its `audio_url` when the
+stored row's guid is no longer in the feed (`sync_to_database`), and then
+brings `guid`, `audio_url`, `link`, `image_url` and `audio_duration_seconds`
+in line with the feed. The title is never refreshed: the audio file name is
+built from it.
+
+- Inside one feed the first item wins: an item repeating a guid, or carrying
+  an audio URL that belongs to another item's row, is skipped with a warning
+  and counted in `skipped`.
+- Only un-prefixed direct children are read as RSS fields: `itunes:title` or
+  `atom:link` never stands for `title` or `link`.
+- An optional field that cannot be parsed is stored as null. A duration that
+  is not finite or exceeds one week (`MAX_DURATION_SECONDS`) is null.
+- `pubDate` zone names WET, WEST, BST, CET, CEST, EET and EEST are applied;
+  another unknown name is read as UTC with a warning.
 
 Access: `get_db_session()` context manager; query helpers in `database.py`
 (`get_podcast_by_name_or_slug`, `get_episode_by_number`,
@@ -66,8 +77,34 @@ also clears the three `error_*` columns.
 One baseline, `a1f0c3d2e4b5`, creating both tables in an empty database. It
 replaced the six migrations of the first schema on 2026-12-08; the rows of
 that schema were not carried over, the tables are filled again by the sync.
-`tests/test_schema_baseline.py` runs the migration and compares the result
-with the models.
+`tests/test_schema_baseline.py` runs the migration on in-memory SQLite and
+checks it with Alembic's own diff against the models (types, nullability,
+server defaults), compares constraint and foreign key names, and compares the
+migration's Postgres DDL with the models' (what SQLite cannot show, such as
+`timestamptz`). `upgrade()` raises when `episodes` or `podcasts` already
+exists.
+
+### Moving an existing database to the baseline
+
+The baseline needs an empty database. Never `alembic stamp` the old schema: it
+would mark tables that do not match the models as migrated. In this order:
+
+1. Stop the pipeline. The MCP server cannot read the database from step 2 to
+   the end of step 4: stop it too, or accept the errors.
+2. Drop the old schema:
+   ```sql
+   DROP TABLE IF EXISTS episodes, podcasts, alembic_version CASCADE;
+   DROP TYPE IF EXISTS processingstage;
+   ```
+3. `uv run alembic upgrade head`.
+4. Full feed sync, once per podcast:
+   `uv run -m src.ingestion --podcast "<name or slug>" --full-sync`.
+5. Recreate the Qdrant collection (or delete its points) before the first
+   embed. Every episode got a new `uuid`; Qdrant point ids and the "already
+   embedded" check (`db_uuid`) are keyed on it, and nothing deletes the old
+   points. Embedding on top of them stores every chunk twice and search
+   returns duplicates.
+6. Run the pipeline again.
 
 ## Qdrant (`src/db/qdrant_client.py`, `src/db/point_ids.py`)
 

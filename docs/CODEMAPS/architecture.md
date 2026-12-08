@@ -86,7 +86,7 @@ dimensions 1024).
 ## Frontend (`ui/`)
 
 Next.js App Router, Tailwind, shadcn, Biome, Vitest. Stateless: no login, no
-database. Podcast list, episode list, episode page (summary, transcript) and a
+database. Podcast list, episode list, episode page (metadata, transcript) and a
 player shared by all pages. Reads fixtures or the MCP server
 (`PODCAST_DATA_SOURCE`). Vercel deploy is switched off in `deploy.yml`.
 Details: `ui/CLAUDE.md`.

@@ -22,7 +22,7 @@ reach), `error_message` and `error_at`.
 | ---------------------- | --------------------------- | -------------------------------------- | ------------------------ | ------------------------------------------------------------- |
 | `SYNCED`               | `run_sync_stage`            | `ingestion/sync_episodes.py`, `episode_numbering.py` | RSS feed   | `episodes` rows, feed fields of known episodes, podcast description, image and language |
 | `AUDIO_DOWNLOADED`     | `run_download_stage`        | `ingestion/audio_scrap.py`             | `audio_url`              | `data/{podcast}/audio/*.mp3`, bucket `{podcast}/audio/`, `audio_file_path` |
-| `FORMATTED_TRANSCRIPT` | `run_transcription_stage`   | `transcription/gemini_transcript.py`   | audio file               | local + bucket transcript, `formatted_transcript_path`, `transcription_model`, `transcribed_at` (fresh transcripts only) |
+| `FORMATTED_TRANSCRIPT` | `run_transcription_stage`   | `transcription/gemini_transcript.py`   | audio file               | local + bucket transcript, `formatted_transcript_path`; `transcription_model` and `transcribed_at` as soon as a fresh transcript is on disk, before the upload |
 | `EMBEDDED`             | `run_embedding_stage`       | `embedder/embed.py`, `chunker/`        | transcript               | `.npy` cache, Qdrant points                                   |
 
 - Gemini does transcription and speaker identification in one call.
@@ -36,10 +36,17 @@ reach), `error_message` and `error_at`.
   podcast that are not `EMBEDDED` and have no recorded failure (`error_at` is null).
 - With `--episode-id`: those episode numbers, same exclusion.
 - `--force` drops the exclusion and re-runs every stage.
-- A recorded failure keeps the episode out of later runs until it is cleared:
-  `scripts/reprocess_failed.py` clears it and runs the pipeline on the
-  episode, which resumes after its last completed stage. A stage that
-  succeeds clears it too.
+- A recorded failure keeps the episode out of later runs until it is cleared.
+  Every writer of `processing_stage` clears it, so a stage that succeeds
+  clears it, and so does `scripts/reset_episodes.py`.
+- `scripts/reprocess_failed.py` clears the failure and runs download,
+  transcription and embedding (never sync) on the episode, which resumes
+  after its last completed stage. An episode that failed while already
+  `EMBEDDED` is run with `force`, in its own call: every stage is redone,
+  a new transcription included. If the run raises, the failures it did not
+  reach are recorded again (`error_at` is then the time of the restore). Its
+  summary is read back from the database: reprocessed means `EMBEDDED` with
+  no failure.
 
 ## CLI (`python -m src.pipeline`)
 
@@ -48,7 +55,8 @@ reach), `error_message` and `error_at`.
 `--no-cloud-audio` (keep audio local when the bucket is small).
 
 `run_pipeline` returns the list of failed episodes (dicts with the error);
-an empty list is a clean run.
+an empty list is a clean run. Exit codes: 0 clean, 1 the run crashed, 2 at
+least one episode failed (the count goes to stderr).
 
 ## Failure handling
 
@@ -56,15 +64,19 @@ an empty list is a clean run.
   returns nothing. Failed episodes leave the
   list; the next stage only sees the survivors.
 - A failed download, transcription or embedding is recorded on the episode
-  (`record_episode_error`); its stage stays where it was.
+  (`record_episode_error`); its stage stays where it was. When the failure
+  itself cannot be recorded (database down), it is logged and the stage goes
+  on with the other episodes.
+- A transcription counts as done only once its stage is written: a failed
+  upload or stage write keeps the episode out of embedding.
 - A transient provider error is retried inside the provider SDK with
   backoff, up to `PROVIDER_MAX_ATTEMPTS` attempts per call (default 5, range
   1 to 10, `src/retry_config.py`). The CLI checks it before a run, dry or
   real, and `run_pipeline` validates it once at the start and aborts with
-  `ValueError` before touching any episode (no `ERROR`). It is a number of
-  attempts, not a duration: with 5 attempts the backoff adds up to about
-  30 s (Gemini), 15 s (Voyage) or 8 s (OpenAI), so a rate limit that lasts a
-  minute still fails the call.
+  `ValueError` before touching any episode (no failure is recorded). It is a
+  number of attempts, not a duration: with 5 attempts the backoff adds up to
+  about 30 s (Gemini) or 15 s (Voyage), so a rate limit that lasts a minute
+  still fails the call.
   - Gemini: HTTP 408, 429, 500, 502, 503 only; backoff from 2 s, doubling,
     capped at 60 s, with jitter. Request timeout 20 min, also sent to the
     server as its deadline. A 504 (that deadline), a client timeout and a
@@ -75,12 +87,9 @@ an empty list is a clean run.
     connection setup is retried twice by the HTTP adapter, outside the
     budget; a connection error that survives it is not retried. Request
     timeout 120 s.
-  - OpenAI: connection errors, timeouts, 408, 409, 429, 5xx; honours
-    `retry-after` up to 60 s. Request timeout 300 s (5 s to connect). A retry
-    carries no idempotency key, so a timeout after the server finished can
-    bill a second generation.
   - Once the attempts are spent, a Gemini or Voyage failure is recorded on
-    the episode and later runs skip it unless `--force`. There is no
+    the episode and later runs skip it until it is cleared (see Episode
+    selection) or `--force` is given. There is no
     retry at stage level: a non-retried error, or an empty Gemini response,
     fails the episode at once.
 
