@@ -87,7 +87,7 @@ def db(monkeypatch: pytest.MonkeyPatch):
 
 
 def feed_item(number: int, slug: str = "a") -> dict:
-    """One parsed RSS item, as `fetch_podcast_episodes` returns it."""
+    """One parsed RSS item, as `parse_feed` returns it."""
     return {
         "uuid": str(uuid_utils.uuid7()),
         "episode_id": number,
