@@ -34,7 +34,7 @@ def reset_episode(session, client, collection_name, episode, dry_run=False):
     print(f"    Current stage: {episode.processing_stage.value}")
 
     if dry_run:
-        print("    [DRY RUN] Would reset to AUDIO_DOWNLOADED")
+        print("    [DRY RUN] Would reset to AUDIO_DOWNLOADED and clear any failure")
         print("    [DRY RUN] Would delete from Qdrant")
         return
 
@@ -54,9 +54,13 @@ def reset_episode(session, client, collection_name, episode, dry_run=False):
     )
     print("    Deleted from Qdrant")
 
-    # 2. Update DB stage
+    # 2. Update DB stage, and forget a recorded failure: the pipeline skips
+    # an episode that has one (all three columns go together).
     episode.processing_stage = ProcessingStage.AUDIO_DOWNLOADED
-    print("    Set to AUDIO_DOWNLOADED")
+    episode.error_stage = None
+    episode.error_message = None
+    episode.error_at = None
+    print("    Set to AUDIO_DOWNLOADED, recorded failure cleared")
 
 
 def main():

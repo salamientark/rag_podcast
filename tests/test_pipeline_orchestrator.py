@@ -120,7 +120,7 @@ def test_missing_podcast_id_is_refused(calls: list[str]) -> None:
 def test_bad_retry_budget_aborts_before_any_stage_or_episode_update(
     value: str, calls: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bad PROVIDER_MAX_ATTEMPTS must stop the run, not mark episodes ERROR."""
+    """A bad PROVIDER_MAX_ATTEMPTS must stop the run, not record episode failures."""
     selected: list[Any] = []
     monkeypatch.setattr(
         orchestrator, "filter_episode", lambda *args: selected.append(args) or []

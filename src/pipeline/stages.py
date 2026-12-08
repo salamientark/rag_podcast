@@ -46,6 +46,12 @@ from src.storage import get_cloud_storage, LocalStorage
 AUDIO_DIR = "data/audio"
 TRANSCRIPT_DIR = "data/transcripts"
 EMBEDDING_DIR = "data/embeddings"
+# What each cache tier of `process_episode_embedding` did, for the log.
+EMBEDDING_ACTION_MESSAGES = {
+    "retrieved_from_qdrant": "Retrieved from Qdrant, saved to local cache",
+    "loaded_from_file": "Loaded from local file, uploaded to Qdrant",
+    "embedded_fresh": "Embedded fresh, saved to both locations",
+}
 
 
 @log_function(logger_name="pipeline", log_execution_time=True)
@@ -84,6 +90,121 @@ def run_sync_stage(podcast_id: int, feed_url: str) -> None:
     except Exception as e:
         logger.error(f"Sync stage failed: {e}")
         raise e
+
+
+def _record_failure(uuid: str, stage: ProcessingStage, message: str) -> None:
+    """Record an episode's failure without ever raising.
+
+    A failure to record (database down) must neither hide the original error
+    nor stop the stage for the episodes that remain, so it is only logged.
+
+    Args:
+        uuid: UUID of the episode that failed.
+        stage: The stage the episode was trying to reach.
+        message: The original error.
+    """
+    try:
+        record_episode_error(uuid, stage, message)
+    except Exception:
+        logging.getLogger("pipeline").exception(
+            f"Could not record the failure of episode {uuid} at stage "
+            f"{stage.value}; original error: {message}"
+        )
+
+
+def _failure_entry(
+    episode: Dict[str, Any], finish_reason: str, notes: str
+) -> Dict[str, Any]:
+    """Describe a failed episode for the list a stage returns.
+
+    Args:
+        episode: The episode that failed.
+        finish_reason: Short reason, such as `download_failed`.
+        notes: The error message.
+
+    Returns:
+        The failure entry.
+    """
+    return {
+        "episode_name": episode["title"],
+        "podcast_name": episode["podcast"],
+        "episode_id": episode["episode_id"],
+        "finish_reason": finish_reason,
+        "notes": notes,
+    }
+
+
+def _upload_audio(episode: Dict[str, Any], local_path: str, podcast: str) -> None:
+    """Upload one audio file to the bucket unless it is there, then store its URL.
+
+    Args:
+        episode: The episode; needs `uuid` and `episode_id`.
+        local_path: Path of the local audio file.
+        podcast: Podcast name, the bucket folder.
+    """
+    logger = logging.getLogger("pipeline")
+    storage = get_cloud_storage()
+    workspace = f"{podcast}/audio/"
+    filename = os.path.basename(local_path)
+    if storage.file_exist(workspace, filename):
+        logger.info(
+            f"Episode {episode['episode_id']} already exists in cloud storage, skipping upload."
+        )
+    else:
+        storage.client.upload_file(
+            local_path, storage.bucket_name, f"{workspace}{filename}"
+        )
+        logger.info(f"Uploaded episode {episode['episode_id']} to cloud storage.")
+    update_episode_in_db(
+        uuid=episode["uuid"],
+        episode_id=episode["episode_id"],
+        audio_file_path=storage._get_absolute_filename(workspace, filename),
+        processing_stage=ProcessingStage.AUDIO_DOWNLOADED,
+    )
+
+
+def _download_missing_episode(
+    episode: Dict[str, Any], podcast: str, cloud_save: bool
+) -> Dict[str, Any] | None:
+    """Download one episode's audio, store its path and optionally upload it.
+
+    Args:
+        episode: The episode to download.
+        podcast: Podcast name.
+        cloud_save: If True, also upload the audio to the bucket.
+
+    Returns:
+        A copy of the episode with `audio_file_path` set, or None when the
+        download failed (the failure is then recorded).
+    """
+    success, filepath = download_episode(
+        episode["episode_id"],
+        episode["title"],
+        episode["audio_url"],
+        f"data/{podcast}/audio/",
+    )
+    if not success:
+        logging.getLogger("pipeline").warning(
+            f"Failed to download episode {episode['episode_id']}: {episode['title']}"
+        )
+        _record_failure(
+            episode["uuid"],
+            ProcessingStage.AUDIO_DOWNLOADED,
+            "Download returned failure",
+        )
+        return None
+
+    update_episode_in_db(
+        uuid=episode["uuid"],
+        episode_id=episode["episode_id"],
+        audio_file_path=filepath,
+        processing_stage=ProcessingStage.AUDIO_DOWNLOADED,
+    )
+    episode_data = episode.copy()
+    episode_data["audio_file_path"] = filepath
+    if cloud_save:
+        _upload_audio(episode, filepath, podcast)
+    return episode_data
 
 
 @log_function(logger_name="pipeline", log_execution_time=True)
@@ -126,103 +247,31 @@ def run_download_stage(
         missing_episodes = []
         episodes_list = []
         for episode in episodes:
-            ep_number = episode["episode_id"]
-            ep_title = episode["title"]
             episode_data = episode.copy()
-            filename = generate_filename(ep_number, ep_title)
+            filename = generate_filename(episode["episode_id"], episode["title"])
             if filename not in existing_files:
                 missing_episodes.append(episode)
             else:
-                filepath = os.path.join(workspace, filename)
-                episode_data["audio_file_path"] = filepath
+                episode_data["audio_file_path"] = os.path.join(workspace, filename)
                 episodes_list.append(episode_data)
 
         if not missing_episodes:
             logger.info("No missing episodes to download.")
             if cloud_save:
-                storage = get_cloud_storage()
                 for episode in episodes_list:
-                    filename = os.path.basename(episode["audio_file_path"])
-                    if storage.file_exist(workspace, filename):
-                        logger.info(
-                            f"Episode {episode['episode_id']} already exists in cloud storage, skipping upload."
-                        )
-                    else:
-                        storage.client.upload_file(
-                            episode["audio_file_path"],
-                            storage.bucket_name,
-                            f"{workspace}{filename}",
-                        )
-                        logger.info(
-                            f"Uploaded episode {episode['episode_id']} to cloud storage."
-                        )
-                    update_episode_in_db(
-                        uuid=episode["uuid"],
-                        episode_id=episode["episode_id"],
-                        audio_file_path=storage._get_absolute_filename(
-                            workspace, filename
-                        ),
-                        processing_stage=ProcessingStage.AUDIO_DOWNLOADED,
-                    )
+                    _upload_audio(episode, episode["audio_file_path"], podcast)
             return episodes_list, failed_episodes
         logger.info(f"Found {len(missing_episodes)} missing episodes to download.")
 
         for episode in missing_episodes:
-            workspace = f"data/{podcast}/audio/"
-            success, filepath = download_episode(
-                episode["episode_id"], episode["title"], episode["audio_url"], workspace
-            )
-
-            if success:
-                update_episode_in_db(
-                    uuid=episode["uuid"],
-                    episode_id=episode["episode_id"],
-                    audio_file_path=filepath,
-                    processing_stage=ProcessingStage.AUDIO_DOWNLOADED,
-                )
-                episode_data = episode.copy()
-                episode_data["audio_file_path"] = filepath
-                episodes_list.append(episode_data)
-                if cloud_save:
-                    storage = get_cloud_storage()
-                    workspace = f"{podcast}/audio/"
-                    filename = os.path.basename(filepath)
-                    if storage.file_exist(workspace, filename):
-                        logger.info(
-                            f"Episode {episode['episode_id']} already exists in cloud storage, skipping upload."
-                        )
-                    else:
-                        storage.client.upload_file(
-                            filepath, storage.bucket_name, f"{workspace}{filename}"
-                        )
-                        logger.info(
-                            f"Uploaded episode {episode['episode_id']} to cloud storage."
-                        )
-                    update_episode_in_db(
-                        uuid=episode["uuid"],
-                        episode_id=episode["episode_id"],
-                        audio_file_path=storage._get_absolute_filename(
-                            workspace, filename
-                        ),
-                        processing_stage=ProcessingStage.AUDIO_DOWNLOADED,
-                    )
+            downloaded = _download_missing_episode(episode, podcast, cloud_save)
+            if downloaded is not None:
+                episodes_list.append(downloaded)
             else:
-                logger.warning(
-                    f"Failed to download episode {episode['episode_id']}: {episode['title']}"
-                )
-                record_episode_error(
-                    episode["uuid"],
-                    ProcessingStage.AUDIO_DOWNLOADED,
-                    "Download returned failure",
-                )
                 failed_episodes.append(
-                    {
-                        "episode_name": episode["title"],
-                        "podcast_name": episode["podcast"],
-                        "episode_id": episode["episode_id"],
-                        "finish_reason": "download_failed",
-                        "notes": "Download returned failure",
-                    }
+                    _failure_entry(
+                        episode, "download_failed", "Download returned failure"
+                    )
                 )
 
         logger.info("Download stage completed successfully.")
@@ -231,6 +280,117 @@ def run_download_stage(
     except Exception as e:
         logger.error(f"Download stage failed: {e}")
         raise e
+
+
+def _local_audio_path(episode: Dict[str, Any], podcast: str) -> Path:
+    """Find the episode's audio on disk, also under its cloud-style name.
+
+    Args:
+        episode: The episode; needs `audio_file_path`.
+        podcast: Podcast name.
+
+    Returns:
+        Path of the local audio file.
+
+    Raises:
+        FileNotFoundError: If no local copy exists.
+    """
+    audio_path = Path(episode["audio_file_path"])
+    if audio_path.exists():
+        return audio_path
+    local_audio_path = Path(f"data/{podcast}/audio/") / audio_path.name
+    if local_audio_path.exists():
+        return local_audio_path
+    raise FileNotFoundError(f"Audio file not found: {episode['audio_file_path']}")
+
+
+def _save_transcript_to_cloud(
+    local_path: Path, podcast: str, episode_id: int, force: bool
+) -> str:
+    """Upload a local transcript to the bucket unless it is there already.
+
+    Args:
+        local_path: Path of the local transcript.
+        podcast: Podcast name, the bucket folder.
+        episode_id: Episode number.
+        force: If True, upload even when the bucket has it.
+
+    Returns:
+        The bucket URL of the transcript.
+    """
+    storage = get_cloud_storage()
+    cloud_workspace = f"{podcast}/transcripts/episode_{episode_id:03d}/"
+    filename = local_path.name
+    if storage.file_exist(cloud_workspace, filename) and not force:
+        logging.getLogger("pipeline").info(
+            f"Transcript already exists in cloud for episode {episode_id:03d}."
+        )
+        return storage._get_absolute_filename(cloud_workspace, filename)
+    text = local_path.read_text(encoding="utf-8")
+    return storage.save_file(cloud_workspace, filename, text)
+
+
+def _transcribe_episode(
+    episode: Dict[str, Any],
+    podcast: str,
+    local_storage: LocalStorage,
+    cloud_storage: bool,
+    force: bool,
+) -> None:
+    """Transcribe one episode, store the transcript and write its stage.
+
+    The model and time of a fresh transcript are stored as soon as the local
+    file exists, without a stage: a later run reuses that file and could not
+    tell them any more if the upload or the stage write failed.
+
+    Args:
+        episode: The episode; gets `formatted_transcript_path` set.
+        podcast: Podcast name.
+        local_storage: Where the local transcript is written.
+        cloud_storage: If True, also upload the transcript to the bucket.
+        force: If True, transcribe even when a local transcript exists.
+
+    Raises:
+        Exception: Whatever failed; the episode is then not a success.
+    """
+    logger = logging.getLogger("pipeline")
+    episode_id = episode["episode_id"]
+    audio_path = _local_audio_path(episode, podcast)
+    local_workspace = f"data/{podcast}/transcripts/episode_{episode_id:03d}/"
+    Path(local_workspace).mkdir(parents=True, exist_ok=True)
+    filename = f"formatted_episode_{episode_id:03d}.txt"
+    local_path = Path(local_workspace) / filename
+
+    if local_path.exists() and not force:
+        logger.info(
+            f"Transcript already exists for episode {episode_id:03d}, skipping transcription."
+        )
+        episode["formatted_transcript_path"] = str(local_path.resolve())
+    else:
+        logger.info(
+            f"Transcribing episode {episode_id:03d} with Gemini from {audio_path.name}..."
+        )
+        result = transcribe_with_gemini(audio_path, episode.get("description", ""))
+        saved_path = local_storage.save_file(
+            local_workspace, filename, result["formatted_text"]
+        )
+        episode["formatted_transcript_path"] = str(saved_path)
+        # No stage: a recorded failure stays until the stage write below.
+        update_episode_in_db(
+            uuid=episode["uuid"],
+            transcription_model=result["_metadata"]["model"],
+            transcribed_at=datetime.now(timezone.utc),
+        )
+
+    stored_path = episode["formatted_transcript_path"]
+    if cloud_storage:
+        stored_path = _save_transcript_to_cloud(local_path, podcast, episode_id, force)
+
+    update_episode_in_db(
+        uuid=episode["uuid"],
+        formatted_transcript_path=str(stored_path),
+        processing_stage=ProcessingStage.FORMATTED_TRANSCRIPT,
+    )
 
 
 @log_function(logger_name="pipeline", log_execution_time=True)
@@ -243,7 +403,8 @@ def run_transcription_stage(
     Transcribe audio files using Gemini and save formatted transcripts.
 
     Uses Gemini to transcribe audio with speaker identification in a single call.
-    Episode description is passed to Gemini for speaker name context.
+    Episode description is passed to Gemini for speaker name context. An
+    episode counts as a success only once its stage is written.
 
     Parameters:
         episodes (list[Dict[str, Any]]): List of episode dictionaries. Each must include:
@@ -270,107 +431,21 @@ def run_transcription_stage(
         for episode in episodes:
             episode_id = episode["episode_id"]
             try:
-                audio_path = Path(episode["audio_file_path"])
-                description = episode.get("description", "")
-
-                # Ensure we have a valid local path for transcription
-                if not audio_path.exists():
-                    # Try local path format (handles cloud-style paths)
-                    local_audio_path = Path(f"data/{podcast}/audio/") / audio_path.name
-                    if local_audio_path.exists():
-                        audio_path = local_audio_path
-                    else:
-                        raise FileNotFoundError(
-                            f"Audio file not found: {episode['audio_file_path']}"
-                        )
-
-                # Create output directory
-                local_workspace = (
-                    f"data/{podcast}/transcripts/episode_{episode_id:03d}/"
+                _transcribe_episode(
+                    episode, podcast, local_storage, cloud_storage, force
                 )
-                Path(local_workspace).mkdir(parents=True, exist_ok=True)
-
-                filename = f"formatted_episode_{episode_id:03d}.txt"
-                local_path = Path(local_workspace) / filename
-
-                # Check if transcript already exists locally
-                if local_path.exists() and not force:
-                    logger.info(
-                        f"Transcript already exists for episode {episode_id:03d}, skipping transcription."
-                    )
-                    episode["formatted_transcript_path"] = str(local_path.resolve())
-                    transcription = {}
-                    formatted_text = (
-                        None  # Will read from file if needed for cloud upload
-                    )
-                else:
-                    # Transcribe with Gemini
-                    logger.info(
-                        f"Transcribing episode {episode_id:03d} with Gemini from {audio_path.name}..."
-                    )
-                    result = transcribe_with_gemini(audio_path, description)
-                    formatted_text = result["formatted_text"]
-                    transcription = {
-                        "transcription_model": result["_metadata"]["model"],
-                        "transcribed_at": datetime.now(timezone.utc),
-                    }
-
-                    # Save locally
-                    formatted_file_path = local_storage.save_file(
-                        local_workspace, filename, formatted_text
-                    )
-                    episode["formatted_transcript_path"] = str(formatted_file_path)
-
-                updated_episodes.append(episode)
-
-                # Cloud save
-                formatted_file_path = episode["formatted_transcript_path"]
-                if cloud_storage:
-                    storage = get_cloud_storage()
-                    cloud_workspace = f"{podcast}/transcripts/episode_{episode_id:03d}/"
-                    if storage.file_exist(cloud_workspace, filename) and not force:
-                        logger.info(
-                            f"Transcript already exists in cloud for episode {episode_id:03d}."
-                        )
-                        formatted_file_path = storage._get_absolute_filename(
-                            cloud_workspace, filename
-                        )
-                    else:
-                        # Read from local file if we didn't transcribe (reused existing)
-                        if formatted_text is None:
-                            formatted_text = local_path.read_text(encoding="utf-8")
-                        formatted_file_path = storage.save_file(
-                            cloud_workspace, filename, formatted_text
-                        )
-
-                # Update database
-                update_episode_in_db(
-                    uuid=episode["uuid"],
-                    formatted_transcript_path=str(formatted_file_path),
-                    processing_stage=ProcessingStage.FORMATTED_TRANSCRIPT,
-                    **transcription,
-                )
-
-                logger.info(f"Episode {episode_id:03d} transcription completed.")
-
             except Exception as e:
                 logger.error(f"Episode {episode_id:03d} transcription failed: {e}")
-                record_episode_error(
+                _record_failure(
                     episode["uuid"], ProcessingStage.FORMATTED_TRANSCRIPT, str(e)
                 )
                 logger.warning(f"✗ Episode {episode_id:03d} failed: {e}")
                 match = re.search(r"finish_reason=(?:FinishReason\.)?([\w]+)", str(e))
                 finish_reason = match.group(1) if match else "transcript failed"
-                failed_episodes.append(
-                    {
-                        "episode_name": episode["title"],
-                        "podcast_name": episode["podcast"],
-                        "episode_id": episode["episode_id"],
-                        "finish_reason": finish_reason,
-                        "notes": str(e),
-                    }
-                )
+                failed_episodes.append(_failure_entry(episode, finish_reason, str(e)))
                 continue
+            updated_episodes.append(episode)
+            logger.info(f"Episode {episode_id:03d} transcription completed.")
 
         logger.info(
             f"Gemini transcription stage completed. "
@@ -453,33 +528,19 @@ def run_embedding_stage(
                     episode["embedding_path"] = result["embedding_path"]
                     updated_episodes.append(episode)
 
-                    if action == "retrieved_from_qdrant":
+                    if action in EMBEDDING_ACTION_MESSAGES:
                         logger.info(
-                            f"Episode {episode_id:03d}: Retrieved from Qdrant, saved to local cache"
-                        )
-                    elif action == "loaded_from_file":
-                        logger.info(
-                            f"Episode {episode_id:03d}: Loaded from local file, uploaded to Qdrant"
-                        )
-                    elif action == "embedded_fresh":
-                        logger.info(
-                            f"Episode {episode_id:03d}: Embedded fresh, saved to both locations"
+                            f"Episode {episode_id:03d}: {EMBEDDING_ACTION_MESSAGES[action]}"
                         )
                 else:
                     raise RuntimeError(result.get("error", "Unknown embedding error"))
 
             except Exception as e:
                 logger.error(f"Episode {episode_id:03d} embedding failed: {e}")
-                record_episode_error(episode["uuid"], ProcessingStage.EMBEDDED, str(e))
+                _record_failure(episode["uuid"], ProcessingStage.EMBEDDED, str(e))
                 logger.warning(f"✗ Episode {episode_id:03d} embedding failed: {e}")
                 failed_episodes.append(
-                    {
-                        "episode_name": episode["title"],
-                        "podcast_name": episode["podcast"],
-                        "episode_id": episode["episode_id"],
-                        "finish_reason": "embedding_failed",
-                        "notes": str(e),
-                    }
+                    _failure_entry(episode, "embedding_failed", str(e))
                 )
                 continue
 
