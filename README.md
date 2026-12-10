@@ -28,7 +28,7 @@ The full list of environment variables, and which runtime needs which, is in
 
 ```bash
 uv sync
-cp .env.example .env          # then fill it in
+cp .env.example .env          # then fill it in, or: ./sync_env.sh (values from Bitwarden)
 uv run alembic upgrade head   # migrate the database BACKEND_URL points to
 git config core.hooksPath .githooks
 ```
