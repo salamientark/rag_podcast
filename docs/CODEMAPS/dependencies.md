@@ -31,7 +31,9 @@ variable is enabled when a field exists; a field naming no template variable
 is ignored and listed. A field with no value writes the variable empty, and a
 linked field or one not named like a variable is skipped: both are listed. The
 script stops and leaves `.env` as it was when the
-item fills no variable, or when a value holds a line break or a single quote.
+item fills no variable or has the same field twice, when a value holds a line
+break, a NUL or a single quote, or ends with a backslash, or when `.env` is
+not a regular file.
 A hand-written `.env` is saved to `.env.bak`; a generated one is replaced
 without a backup. `--prod` writes the production values to the local `.env`,
 so local tools then act on production: the deployed server still takes its

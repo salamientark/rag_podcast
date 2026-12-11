@@ -253,7 +253,9 @@ def test_values_never_appear_in_output(sandbox: Sandbox) -> None:
         "dollar$sign",
         "a=b&c;d|e",
         r"back\slash",
-        "trailing\\",
+        r"two\\backslashes",
+        "trail ",
+        " lead",
         "",
     ],
 )
@@ -269,7 +271,17 @@ def test_special_characters_survive_a_dotenv_round_trip(
 
 
 @pytest.mark.parametrize(
-    "value", ["two\nlines", "trailing newline\n", "cr\rhere", "it's"]
+    "value",
+    [
+        "s3cr3t\nmore",
+        "s3cr3t\n",
+        "s3cr3t\rmore",
+        "s3cr3t's",
+        # python-dotenv reads the backslash as escaping the closing quote, and
+        # then loses every variable down to the next quote in the file.
+        "s3cr3t\\",
+        "s3cr3t\\\\",
+    ],
 )
 def test_unwritable_value_aborts_and_keeps_the_old_file(
     sandbox: Sandbox, value: str
@@ -281,6 +293,7 @@ def test_unwritable_value_aborts_and_keeps_the_old_file(
 
     assert result.returncode != 0
     assert "GEMINI_API_KEY" in result.stderr
+    assert "s3cr3t" not in result.stdout + result.stderr
     assert sandbox.env_file.read_text() == "OLD=1\n"
     assert not sandbox.backup_file.exists()
     assert sandbox.leftovers() == []
@@ -288,6 +301,7 @@ def test_unwritable_value_aborts_and_keeps_the_old_file(
 
 def test_existing_env_is_backed_up_and_new_file_is_private(sandbox: Sandbox) -> None:
     sandbox.env_file.write_text("OLD=1\n")
+    sandbox.env_file.chmod(0o644)  # loose, whatever the umask of the caller
     sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
 
     result = sandbox.run()
@@ -320,6 +334,7 @@ def test_backup_replaces_a_loose_file_and_does_not_follow_a_symlink(
     outside.write_text("untouched\n")
     sandbox.backup_file.symlink_to(outside)
     sandbox.env_file.write_text("OLD=1\n")
+    sandbox.env_file.chmod(0o644)
     sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
 
     result = sandbox.run()
@@ -329,6 +344,59 @@ def test_backup_replaces_a_loose_file_and_does_not_follow_a_symlink(
     assert not sandbox.backup_file.is_symlink()
     assert sandbox.backup_file.read_text() == "OLD=1\n"
     assert stat.S_IMODE(sandbox.backup_file.stat().st_mode) == 0o600
+
+
+def test_backup_does_not_land_inside_a_symlinked_directory(sandbox: Sandbox) -> None:
+    outside = sandbox.root / "outside"
+    outside.mkdir()
+    sandbox.backup_file.symlink_to(outside)
+    sandbox.env_file.write_text("OLD=1\n")
+    sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
+
+    result = sandbox.run()
+
+    assert result.returncode == 0, result.stderr
+    assert list(outside.iterdir()) == []
+    assert not sandbox.backup_file.is_symlink()
+    assert sandbox.backup_file.read_text() == "OLD=1\n"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file of mode 000")
+def test_failed_backup_keeps_the_previous_backup(sandbox: Sandbox) -> None:
+    sandbox.backup_file.write_text("OLDER=1\n")
+    sandbox.env_file.write_text("OLD=1\n")
+    sandbox.env_file.chmod(0o000)
+    sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
+
+    result = sandbox.run()
+
+    sandbox.env_file.chmod(0o600)
+    assert result.returncode != 0
+    assert sandbox.backup_file.read_text() == "OLDER=1\n"
+    assert sandbox.env_file.read_text() == "OLD=1\n"
+    assert sandbox.leftovers() == []
+
+
+def test_env_that_is_a_directory_is_refused(sandbox: Sandbox) -> None:
+    sandbox.env_file.mkdir()
+    sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
+
+    result = sandbox.run()
+
+    assert result.returncode != 0
+    assert "not a regular file" in result.stderr
+    # mv would have dropped the file with the values inside the directory.
+    assert list(sandbox.env_file.iterdir()) == []
+
+
+def test_server_url_with_a_trailing_slash_is_accepted(sandbox: Sandbox) -> None:
+    sandbox.set_status("unlocked", "https://vault.bitwarden.eu/")
+    sandbox.set_item("rag_podcast/dev", {"GEMINI_API_KEY": "dev-key"})
+
+    result = sandbox.run()
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.values()["GEMINI_API_KEY"] == "dev-key"
 
 
 def test_vault_field_missing_from_template_is_reported(sandbox: Sandbox) -> None:
@@ -519,6 +587,20 @@ def test_field_name_with_a_stray_space_is_reported(sandbox: Sandbox) -> None:
     assert sandbox.values()["GEMINI_API_KEY"] == "your_gemini_api_key_here"
 
 
+def test_field_name_ending_in_a_newline_is_skipped(sandbox: Sandbox) -> None:
+    sandbox.set_item(
+        "rag_podcast/dev",
+        {"GEMINI_API_KEY\n": "s3cr3t-value", "FEED_URL": "https://example.com/x"},
+    )
+
+    result = sandbox.run()
+
+    assert result.returncode == 0, result.stderr
+    # "$" in the name pattern would accept it: it matches before a last newline.
+    assert '"GEMINI_API_KEY\\n"' in _warning(result.stderr, "skipped")
+    assert _warning(result.stderr, "ignored") == ""
+
+
 def test_skipped_field_is_reported_when_nothing_else_is_usable(
     sandbox: Sandbox,
 ) -> None:
@@ -584,7 +666,7 @@ def test_interpolation_in_a_vault_value_is_reported(sandbox: Sandbox) -> None:
 
 def test_variable_set_twice_in_the_template_is_enabled_once(sandbox: Sandbox) -> None:
     (sandbox.root / ".env.example").write_text(
-        "# BUCKET_REGION=ams3\n#BUCKET_REGION=fra1\n# FEED_URL=old\nFEED_URL=new\n"
+        "# BUCKET_REGION=ams3\n#BUCKET_REGION=fra1\n# FEED_URL=old\nFEED_URL=new"
     )
     sandbox.set_item("rag_podcast/dev", {"BUCKET_REGION": "eu", "FEED_URL": "vault"})
 
@@ -594,6 +676,7 @@ def test_variable_set_twice_in_the_template_is_enabled_once(sandbox: Sandbox) ->
     lines = sandbox.env_file.read_text().splitlines()
     assert lines.count("BUCKET_REGION=eu") == 1
     assert "#BUCKET_REGION=fra1" in lines
+    # The active line is the last one and has no newline: it is still seen.
     assert lines.count("FEED_URL=vault") == 1
     assert "# FEED_URL=old" in lines
 
@@ -639,14 +722,18 @@ def test_status_that_is_not_json_is_explained(sandbox: Sandbox) -> None:
     assert not sandbox.env_file.exists()
 
 
-def test_missing_bw_is_reported(sandbox: Sandbox, tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", ["bw", "jq", "base64"])
+def test_missing_tool_is_reported(
+    sandbox: Sandbox, tmp_path: Path, missing: str
+) -> None:
     tools = tmp_path / "tools"
     tools.mkdir()
-    for tool in ("jq", "base64", "dirname"):
-        (tools / tool).symlink_to(shutil.which(tool) or tool)
+    for tool in {"bw", "jq", "base64", "dirname"} - {missing}:
+        found = sandbox.bin_dir / "bw" if tool == "bw" else shutil.which(tool)
+        (tools / tool).symlink_to(found or tool)
 
     result = sandbox.run(path=str(tools))
 
     assert result.returncode != 0
-    assert "'bw' is not installed" in result.stderr
+    assert f"'{missing}' is not installed" in result.stderr
     assert not sandbox.env_file.exists()
