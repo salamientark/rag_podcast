@@ -126,6 +126,9 @@ git config core.hooksPath .githooks
 - Secrets live in the gitignored `.env`; `.env.example` is the committed
   template. A new variable is added to `.env.example` and to
   `docs/CODEMAPS/dependencies.md` in the same change.
+- `./sync_env.sh` builds `.env` from `.env.example` and Bitwarden, so a
+  variable missing from `.env.example` never reaches a generated `.env`: add
+  it to the template, not to `.env` by hand.
 - Production secrets are Fly secrets (`fly secrets set`), listed in the
   header of `fly.toml`.
 - `data/`, dumps, CSV exports, logs and traces may hold production data and

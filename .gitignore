@@ -20,6 +20,8 @@ qdrant_storage/
 
 # Ease of use scripts
 scripts/utils/
+# One-off Bitwarden setup for sync_env.sh, kept local
+scripts/bw_setup_rag_podcast.sh
 
 # Local data, dumps, logs and traces: may hold production data, never commit
 *.dump
