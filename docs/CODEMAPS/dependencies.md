@@ -22,12 +22,19 @@ Local Qdrant: `docker compose up -d` (port 6333, data in `qdrant_storage/`).
 Template: `.env.example`. Names below are the ones the code reads.
 
 `./sync_env.sh [--dev | --prod]` (default `--dev`) writes `.env` from the
-template, with values from Bitwarden (`vault.bitwarden.eu`, `bw` CLI and `jq`).
-Each environment is one secure note, `rag_podcast/dev` or `rag_podcast/prod`,
-with one custom field per variable, named like the variable. A variable with
-no field keeps its template value; a commented variable is enabled when a
-field exists; the previous `.env` is saved to `.env.bak`. `--prod` writes the
-production values to the local `.env`: the deployed server still takes its
+template, with values from Bitwarden. It needs bash 4.4 or newer, `jq`,
+`base64` and the `bw` CLI logged in on `vault.bitwarden.eu` (any other server
+is refused). Each environment is one secure note, `rag_podcast/dev` or
+`rag_podcast/prod`, with one custom field per variable, named like the
+variable. A variable with no field keeps its template value; a commented
+variable is enabled when a field exists; a field naming no template variable
+is ignored and listed. A field with no value writes the variable empty, and a
+linked field or one not named like a variable is skipped: both are listed. The
+script stops and leaves `.env` as it was when the
+item fills no variable, or when a value holds a line break or a single quote.
+A hand-written `.env` is saved to `.env.bak`; a generated one is replaced
+without a backup. `--prod` writes the production values to the local `.env`,
+so local tools then act on production: the deployed server still takes its
 secrets from Fly.
 
 | Variable                                   | Required by         | Notes                                               |
