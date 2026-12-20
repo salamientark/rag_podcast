@@ -12,22 +12,25 @@ It will sync episodes from the podcast's RSS feed to the database.
 """
 
 import argparse
+import logging
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from src.db import (
     get_db_session,
     Episode,
+    Podcast,
     get_podcast_by_name_or_slug,
     get_all_podcasts,
     create_podcast,
 )
 from src.logger import setup_logging
 from src.ingestion.sync_episodes import (
-    fetch_podcast_episodes,
+    fetch_feed,
     filter_episodes,
-    sync_to_database,
     generate_slug,
+    sync_to_database,
+    update_podcast_from_feed,
 )
 
 
@@ -82,14 +85,8 @@ def get_or_create_podcast(podcast_identifier: str):
         sys.exit(130)
 
 
-def main():
-    """
-    Entry point for the ingestion CLI that synchronizes podcast episodes from an RSS feed into the database.
-
-    Parses command-line arguments and syncs episodes from the podcast's RSS feed to the database.
-
-    Exits the process with code 0 on success, 1 on error, or 130 when interrupted by the user.
-    """
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser of the ingestion CLI."""
     parser = argparse.ArgumentParser(
         description="Sync podcast episodes from RSS feed to database",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -130,7 +127,54 @@ Examples:
     parser.add_argument(
         "--verbose", action="store_true", help="Detailed console output"
     )
+    return parser
 
+
+def _run_rss_sync(
+    podcast: Podcast, args: argparse.Namespace, logger: logging.Logger
+) -> None:
+    """Fetch the feed, refresh the podcast from its channel and sync episodes.
+
+    The podcast's description, image and language follow the channel on every
+    sync, as in the pipeline's sync stage; a dry run writes nothing.
+
+    Args:
+        podcast: The podcast row (needs `id` and `feed_url`).
+        args: Parsed CLI arguments.
+        logger: The CLI logger.
+
+    Raises:
+        SystemExit: 0 when every episode synced, 1 otherwise.
+    """
+    channel, episodes = fetch_feed(feed_url=podcast.feed_url)
+    if not episodes:
+        print("No episodes found")
+        return
+    if not args.dry_run:
+        update_podcast_from_feed(podcast.id, channel)
+
+    episodes = filter_episodes(episodes, args.full_sync, args.days, args.limit)
+    stats = sync_to_database(episodes, podcast_id=podcast.id, dry_run=args.dry_run)
+
+    print(
+        f"\nCompleted: {stats['processed']} processed, {stats['added']} added, "
+        f"{stats.get('updated', 0)} updated, {stats['skipped']} skipped, {stats['errors']} errors"
+    )
+    if stats["errors"] > 0:
+        print("Check logs/sync_episodes.log for detailed error information")
+    logger.info(f"Operation completed: {stats}")
+    sys.exit(0 if stats["errors"] == 0 else 1)
+
+
+def main() -> None:
+    """
+    Entry point for the ingestion CLI that synchronizes podcast episodes from an RSS feed into the database.
+
+    Parses command-line arguments and syncs episodes from the podcast's RSS feed to the database.
+
+    Exits the process with code 0 on success, 1 on error, or 130 when interrupted by the user.
+    """
+    parser = _build_parser()
     args = parser.parse_args()
 
     # Setup logging using centralized utility
@@ -160,7 +204,7 @@ Examples:
 
                 # Apply filtering
                 if not args.full_sync and args.days > 0:
-                    cutoff_date = datetime.now() - timedelta(days=args.days)
+                    cutoff_date = datetime.now(timezone.utc) - timedelta(days=args.days)
                     query = query.filter(Episode.published_date >= cutoff_date)
                     print(f"Filtering to episodes from last {args.days} days")
 
@@ -168,38 +212,14 @@ Examples:
                     query = query.limit(args.limit)
                     print(f"Limited to {args.limit} episodes")
 
-                episodes = query.all()
+                query.all()
 
             # Run reconciliation
             # TODO: Fix broken import - reconcile_episode_status not found
             raise NotImplementedError("Reconcile functionality is currently broken")
 
         else:
-            # RSS SYNC WORKFLOW
-            # Fetch episodes from RSS feed
-            episodes = fetch_podcast_episodes(feed_url=podcast.feed_url)
-            if not episodes:
-                print("No episodes found")
-                return
-
-            # Filter episodes
-            episodes = filter_episodes(episodes, args.full_sync, args.days, args.limit)
-
-            # Sync to database with podcast_id
-            stats = sync_to_database(
-                episodes, podcast_id=podcast.id, dry_run=args.dry_run
-            )
-
-            # Print summary
-            print(
-                f"\nCompleted: {stats['processed']} processed, {stats['added']} added, "
-                f"{stats['skipped']} skipped, {stats['errors']} errors"
-            )
-
-            if stats["errors"] > 0:
-                print("Check logs/sync_episodes.log for detailed error information")
-            logger.info(f"Operation completed: {stats}")
-            sys.exit(0 if stats["errors"] == 0 else 1)
+            _run_rss_sync(podcast, args, logger)
 
     except KeyboardInterrupt:
         print("\nSync interrupted by user")

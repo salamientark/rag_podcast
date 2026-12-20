@@ -70,7 +70,7 @@ AI SDK processes query
   ↓
 Calls MCP tool: ask_podcast("Resume moi les 2 derniers episodes")
   ↓
-MCP Server responds with podcast summaries
+MCP Server responds with transcript excerpts matching the question
   ↓
 AI SDK formats response
   ↓

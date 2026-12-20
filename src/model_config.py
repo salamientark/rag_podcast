@@ -7,7 +7,6 @@ falls back to the default below.
 | Variable                     | Used for                       |
 |------------------------------|--------------------------------|
 | GEMINI_TRANSCRIPTION_MODEL   | Audio transcription (Gemini)   |
-| OPENAI_SUMMARY_MODEL         | Episode summaries (OpenAI)     |
 | VOYAGE_EMBEDDING_MODEL       | Chunk and query embeddings     |
 | COHERE_RERANK_MODEL          | Reranking of retrieved chunks  |
 """
@@ -17,7 +16,6 @@ import os
 from dotenv import load_dotenv
 
 DEFAULT_TRANSCRIPTION_MODEL = "gemini-3-flash-preview"
-DEFAULT_SUMMARY_MODEL = "gpt-5.2"
 DEFAULT_EMBEDDING_MODEL = "voyage-3.5"
 DEFAULT_RERANK_MODEL = "rerank-v3.5"
 
@@ -45,16 +43,6 @@ def get_transcription_model() -> str:
         The model name from GEMINI_TRANSCRIPTION_MODEL, or the default.
     """
     return _resolve("GEMINI_TRANSCRIPTION_MODEL", DEFAULT_TRANSCRIPTION_MODEL)
-
-
-def get_summary_model() -> str:
-    """
-    Get the OpenAI model used to summarize transcripts.
-
-    Returns:
-        The model name from OPENAI_SUMMARY_MODEL, or the default.
-    """
-    return _resolve("OPENAI_SUMMARY_MODEL", DEFAULT_SUMMARY_MODEL)
 
 
 def get_embedding_model() -> str:

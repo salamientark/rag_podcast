@@ -10,7 +10,7 @@ This module provides PostgreSQL-specific database connectivity with:
 
 import os
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from contextlib import contextmanager
 from typing import Generator, Any, Optional, Dict
@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError, OperationalError
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import QueuePool
 
-from .models import Base, Episode, Podcast, ProcessingStage
+from .models import ERROR_MESSAGE_MAX_LENGTH, Base, Episode, Podcast, ProcessingStage
 from src.logger import setup_logging, log_function
 
 
@@ -210,7 +210,7 @@ def fetch_db_episodes() -> list[Dict[str, Any]]:
 
 
 def get_episode_from_date(
-    date_start_str: str, days: Optional[int] = 1
+    date_start_str: str, days: int = 1
 ) -> Optional[list[Dict[str, Any]]]:
     """Fetch episodes from the database by published date range.
 
@@ -225,6 +225,9 @@ def get_episode_from_date(
     logger.info(f"Fetching episode with published date: {date_start_str}")
     try:
         start = datetime.fromisoformat(date_start_str)
+        if start.tzinfo is None:
+            # Publication dates are stored in UTC: a bare date means a UTC day.
+            start = start.replace(tzinfo=timezone.utc)
         end = start + timedelta(days=days)
     except ValueError as e:
         logger.error(f"Invalid date format: {e}")
@@ -490,84 +493,96 @@ def create_podcast(name: str, slug: str, feed_url: str) -> Podcast:
 @log_function(logger_name="database", log_execution_time=True)
 def update_episode_in_db(
     uuid: str,
-    podcast_id: Optional[int] = None,
     episode_id: Optional[int] = None,
     title: Optional[str] = None,
     description: Optional[str] = None,
     published_date: Optional[datetime] = None,
     audio_url: Optional[str] = None,
+    link: Optional[str] = None,
+    image_url: Optional[str] = None,
+    audio_duration_seconds: Optional[int] = None,
     processing_stage: Optional[ProcessingStage] = None,
     audio_file_path: Optional[str] = None,
-    raw_transcript_path: Optional[str] = None,
-    speaker_mapping_path: Optional[str] = None,
     formatted_transcript_path: Optional[str] = None,
-    summary_path: Optional[str] = None,
-    transcript_duration: Optional[int] = None,
-    transcript_confidence: Optional[float] = None,
-):
-    """
-    Update an Episode record identified by UUID with any provided fields.
+    transcription_model: Optional[str] = None,
+    transcribed_at: Optional[datetime] = None,
+) -> None:
+    """Update the given columns of one episode; a None argument is left alone.
 
-    Only parameters provided as non-None are written to the database; unspecified fields are left unchanged.
+    Writing a `processing_stage` means a stage just succeeded, so it also
+    clears the episode's recorded failure (`error_stage`, `error_message`,
+    `error_at`).
 
-    Parameters:
+    Args:
         uuid: UUID of the episode to update.
-        podcast_id: New podcast FK ID (optional).
-        episode_id: New episode identifier (optional).
-        title: New episode title (optional).
-        description: New episode description (optional).
-        published_date: New published date/time (optional).
-        audio_url: New audio file URL (optional).
-        processing_stage: New processing stage enum value (optional).
-        audio_file_path: Filesystem path to the stored audio file (optional).
-        raw_transcript_path: Filesystem path to the raw transcript (optional).
-        speaker_mapping_path: Filesystem path to the speaker mapping file (optional).
-        formatted_transcript_path: Filesystem path to the formatted transcript (optional).
-        summary_path: Link to the episode summary (optional).
-        transcript_duration: Transcript duration in seconds (optional).
-        transcript_confidence: Transcript confidence score (optional).
+        episode_id: Episode number inside its podcast.
+        title: Episode title.
+        description: Episode description.
+        published_date: Publication time, timezone-aware.
+        audio_url: URL of the audio file in the feed.
+        link: URL of the episode's web page.
+        image_url: URL of the episode's cover image.
+        audio_duration_seconds: Length of the audio, in seconds.
+        processing_stage: The stage the episode just completed.
+        audio_file_path: Local path or bucket URL of the audio file.
+        formatted_transcript_path: Local path or bucket URL of the transcript.
+        transcription_model: Model that produced the stored transcript.
+        transcribed_at: When the stored transcript was produced, timezone-aware.
     """
-    try:
-        # Create update dictionary
-        update_data: dict[str, Any] = {}
-        if podcast_id is not None:
-            update_data["podcast_id"] = podcast_id
-        if episode_id is not None:
-            update_data["episode_id"] = episode_id
-        if title is not None:
-            update_data["title"] = title
-        if description is not None:
-            update_data["description"] = description
-        if published_date is not None:
-            update_data["published_date"] = published_date
-        if audio_url is not None:
-            update_data["audio_url"] = audio_url
-        if processing_stage is not None:
-            update_data["processing_stage"] = processing_stage
-        if audio_file_path is not None:
-            update_data["audio_file_path"] = audio_file_path
-        if raw_transcript_path is not None:
-            update_data["raw_transcript_path"] = raw_transcript_path
-        if speaker_mapping_path is not None:
-            update_data["speaker_mapping_path"] = speaker_mapping_path
-        if formatted_transcript_path is not None:
-            update_data["formatted_transcript_path"] = formatted_transcript_path
-        if summary_path is not None:
-            update_data["summary_path"] = summary_path
-        if transcript_duration is not None:
-            update_data["transcript_duration"] = transcript_duration
-        if transcript_confidence is not None:
-            update_data["transcript_confidence"] = transcript_confidence
+    given = dict(locals())
+    given.pop("uuid")
+    update_data: dict[str, Any] = {
+        column: value for column, value in given.items() if value is not None
+    }
+    if processing_stage is not None:
+        update_data.update(error_stage=None, error_message=None, error_at=None)
+    if not update_data:
+        return
 
-        # Update the episode in the database
-        with get_db_session() as session:
-            if update_data:
-                session.query(Episode).filter(Episode.uuid == uuid).update(
-                    update_data, synchronize_session=False
-                )
-            session.commit()
-    except Exception as e:
-        raise e
+    with get_db_session() as session:
+        session.query(Episode).filter(Episode.uuid == uuid).update(
+            update_data, synchronize_session=False
+        )
+        session.commit()
+
+
+@log_function(logger_name="database", log_execution_time=True)
+def record_episode_error(uuid: str, stage: ProcessingStage, message: str) -> None:
+    """Record that an episode failed to reach a stage, keeping its progress.
+
+    `processing_stage` is not touched: it still names the last stage that
+    succeeded, so the next run resumes after it.
+
+    Args:
+        uuid: UUID of the episode that failed.
+        stage: The stage the episode was trying to reach.
+        message: What went wrong. Cut to `ERROR_MESSAGE_MAX_LENGTH` characters.
+    """
+    with get_db_session() as session:
+        session.query(Episode).filter(Episode.uuid == uuid).update(
+            {
+                "error_stage": stage,
+                "error_message": message[:ERROR_MESSAGE_MAX_LENGTH],
+                "error_at": datetime.now(timezone.utc),
+            },
+            synchronize_session=False,
+        )
+        session.commit()
+
+
+@log_function(logger_name="database", log_execution_time=True)
+def clear_episode_error(uuid: str) -> None:
+    """Forget an episode's recorded failure so the pipeline selects it again.
+
+    Args:
+        uuid: UUID of the episode.
+    """
+    with get_db_session() as session:
+        session.query(Episode).filter(Episode.uuid == uuid).update(
+            {"error_stage": None, "error_message": None, "error_at": None},
+            synchronize_session=False,
+        )
+        session.commit()
 
 
 # Log database configuration on module load

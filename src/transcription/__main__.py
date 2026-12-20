@@ -90,6 +90,8 @@ def get_episode_from_db(podcast_id: int, episode_id: int) -> dict | None:
 def update_episode_transcript_path(uuid: str, transcript_path: str) -> bool:
     """Update episode with transcript path in database.
 
+    Also clears the episode's recorded failure, as any successful stage does.
+
     Args:
         uuid: Episode UUID
         transcript_path: Path to formatted transcript
@@ -103,6 +105,11 @@ def update_episode_transcript_path(uuid: str, transcript_path: str) -> bool:
             if episode:
                 episode.formatted_transcript_path = transcript_path
                 episode.processing_stage = ProcessingStage.FORMATTED_TRANSCRIPT
+                # The stage succeeded: forget a recorded failure (all three
+                # columns together, as the table's check constraint requires).
+                episode.error_stage = None
+                episode.error_message = None
+                episode.error_at = None
                 session.commit()
                 return True
     except Exception:

@@ -8,7 +8,6 @@ Important:
 - This tool does NOT search within episode content/transcripts.
 - For questions about what is said inside episodes, use:
   - `ask_podcast` (with `episode_number` to stay inside one episode)
-  - `get_episode_summary` for a specific episode summary
 """
 
 import json
@@ -22,6 +21,35 @@ from ..podcast_lookup import resolve_podcast
 from .list_episodes import parse_date_input
 
 logger = logging.getLogger(__name__)
+
+# What a client may see of an episode. The database row also holds storage
+# locations, internal ids and the text of pipeline failures (provider error
+# messages can quote URLs and keys): a new column stays private until it is
+# added here.
+PUBLIC_FIELDS = (
+    "podcast",
+    "episode_id",
+    "title",
+    "description",
+    "published_date",
+    "audio_url",
+    "link",
+    "image_url",
+    "audio_duration_seconds",
+    "processing_stage",
+)
+
+
+def public_episode(episode: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the fields of an episode that a client may see.
+
+    Args:
+        episode: An episode dictionary, as `Episode.to_dict` builds it.
+
+    Returns:
+        A new dictionary with the `PUBLIC_FIELDS` the episode has.
+    """
+    return {field: episode[field] for field in PUBLIC_FIELDS if field in episode}
 
 
 def get_episode_info_by_date(date_input: str, podcast: str) -> dict[str, Any] | None:
@@ -112,7 +140,7 @@ def get_episode_info(
         if episode_info is None:
             return error or "error: episode not found."
 
-        return json.dumps(episode_info, indent=2, ensure_ascii=False)
+        return json.dumps(public_episode(episode_info), indent=2, ensure_ascii=False)
     except Exception:
         logger.error("Error in get_episode_info", exc_info=True)
         return "error retrieving episode info."

@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-04 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~900 -->
+<!-- Generated: 2026-12-08 | Files scanned: pyproject.toml, .env.example, Dockerfile, fly.toml, docker-compose.yml, .github/workflows/*.yml | Token estimate: ~2000 -->
 
 # Dependencies
 
@@ -8,9 +8,9 @@
 | ------------------ | -------------------------------- | -------------------------------------- | ----------------- |
 | PostgreSQL         | Episodes, podcasts, stages       | `src/db/database.py`                   | pipeline, MCP     |
 | Qdrant             | Chunk vectors                    | `src/db/qdrant_client.py`, `src/query/service.py` | pipeline, MCP |
-| S3-compatible bucket | Transcripts, summaries, audio  | `src/storage/cloud.py` (boto3)         | pipeline, MCP     |
+| S3-compatible bucket | Transcripts, audio             | `src/storage/cloud.py` (boto3)         | pipeline, MCP     |
 | Google Gemini      | Transcription + speaker names    | `src/transcription/gemini_transcript.py` | pipeline        |
-| OpenAI             | Episode summaries                | `src/llm/openai.py`, `src/transcription/summarize.py` | pipeline |
+| OpenAI             | Nothing since summaries were removed (2026-12-08) | `src/llm/openai.py` (client factories, no caller) | none |
 | VoyageAI           | Embeddings (documents and queries) | `src/embedder/embed.py`, `src/query/service.py` | pipeline, MCP |
 | Cohere             | Reranking                        | `src/query/postprocessors.py`          | MCP               |
 | Anthropic          | Answer writing in the chat CLI   | `src/query/__main__.py`                | chat CLI only     |
@@ -22,6 +22,24 @@ Local Qdrant: `docker compose up -d` (port 6333, data in `qdrant_storage/`).
 
 Template: `.env.example`. Names below are the ones the code reads.
 
+`./sync_env.sh [--dev | --prod]` (default `--dev`) writes `.env` from the
+template, with values from Bitwarden. It needs bash 4.4 or newer, `jq`,
+`base64` and the `bw` CLI logged in on `vault.bitwarden.eu` (any other server
+is refused). Each environment is one secure note, `rag_podcast/dev` or
+`rag_podcast/prod`, with one custom field per variable, named like the
+variable. A variable with no field keeps its template value; a commented
+variable is enabled when a field exists; a field naming no template variable
+is ignored and listed. A field with no value writes the variable empty, and a
+linked field or one not named like a variable is skipped: both are listed. The
+script stops and leaves `.env` as it was when the
+item fills no variable or has the same field twice, when a value holds a line
+break, a NUL or a single quote, or ends with a backslash, or when `.env` is
+not a regular file.
+A hand-written `.env` is saved to `.env.bak`; a generated one is replaced
+without a backup. `--prod` writes the production values to the local `.env`,
+so local tools then act on production: the deployed server still takes its
+secrets from Fly.
+
 | Variable                                   | Required by         | Notes                                               |
 | ------------------------------------------ | ------------------- | --------------------------------------------------- |
 | `BACKEND_URL`                              | everything in `src/db` | Postgres URL. Read at import: `src.db` will not import without it |
@@ -31,10 +49,10 @@ Template: `.env.example`. Names below are the ones the code reads.
 | `BUCKET_REGION`                            | optional            | signing region, default `ams3`                      |
 | `BUCKET_LEGACY_NAMES`                      | optional, pipeline and MCP | former bucket names, comma-separated: stored URLs under them still resolve |
 | `GEMINI_API_KEY`                           | pipeline            |                                                     |
-| `OPENAI_API_KEY`                           | pipeline            |                                                     |
+| `OPENAI_API_KEY`                           | nothing             | read by `src/llm/openai.py`, which has no caller    |
 | `VOYAGE_API_KEY`                           | pipeline, MCP       |                                                     |
 | `COHERE_API_KEY`                           | MCP                 | the query service refuses to start without it       |
-| `ANTHROPIC_API_KEY`                        | chat CLI            |                                                     |
+| `ANTHROPIC_API_KEY`                        | chat CLI, `src/evaluation` |                                                     |
 | `JWT_PUBLIC_KEY_PATH`                      | MCP                 | PEM file read at import of `src/mcp/config.py`      |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`         | optional, MCP       | error reporting; off when the DSN is unset, environment defaults to `production` |
 
@@ -43,7 +61,6 @@ Model selection, all optional, defaults in `src/model_config.py`:
 | Variable                     | Default                  |
 | ---------------------------- | ------------------------ |
 | `GEMINI_TRANSCRIPTION_MODEL` | `gemini-3-flash-preview` |
-| `OPENAI_SUMMARY_MODEL`       | `gpt-5.2`                |
 | `VOYAGE_EMBEDDING_MODEL`     | `voyage-3.5`             |
 | `COHERE_RERANK_MODEL`        | `rerank-v3.5`            |
 
@@ -61,8 +78,16 @@ Pipeline client request timeouts (constants, not env): Gemini 20 min
 Voyage 120 s (`VOYAGE_REQUEST_TIMEOUT_SECONDS`, `src/embedder/embed.py`),
 OpenAI 300 s (`OPENAI_REQUEST_TIMEOUT_SECONDS`, `src/llm/openai.py`).
 
-In `.env.example` but read by no code in `src/`: `DATABASE_URL` (SQLite era),
-`FEED_URL` (feeds are now rows of `podcasts`), `LANGFUSE_*`.
+In `.env.example` but read by no code in `src/`:
+
+- `POSTGRES_PORT`, `POSTGRES_HOST`, `BACKEND_USER_NAME`,
+  `BACKEND_USER_PASSWORD`, `BACKEND_DB_NAME`: the parts `.env.example`
+  assembles `BACKEND_URL` from; `scripts/init_postgres.sh` reads the port,
+  user and database names to create a local database.
+- `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_BASE_URL`: tracing
+  for the evaluation script (`scripts/evaluate_ragas/`).
+- `DATABASE_URL` (SQLite era) and `FEED_URL` (feeds are now rows of
+  `podcasts`): unused.
 
 The UI has its own template, `ui/.env.example`:
 
@@ -94,7 +119,7 @@ template for the answer route, which is not built yet.
 
 | Workflow                       | Trigger                         | Does                                                   |
 | ------------------------------ | ------------------------------- | ------------------------------------------------------ |
-| `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor) |
+| `.github/workflows/ci.yml`     | push to `main`, PR to `main`    | `ruff check`, `ruff format --check`, `pytest --cov` (unit tests, coverage floor); `ui` job: `pnpm lint`, `typecheck`, `test`, `build` |
 | `.github/workflows/deploy.yml` | `CI` succeeded on a push to `main` | `flyctl deploy` of the MCP server, then `GET /health/ready` on the release; Vercel job is off (`if: false`) |
 | `.github/workflows/monitor.yml` | twice a day, or by hand        | `GET /health/ready` on production; a failed run is the alert (GitHub email) |
 
@@ -104,5 +129,4 @@ template for the answer route, which is not built yet.
 - **Image** (`Dockerfile`): `python:3.13-slim`, `uv sync --frozen --no-dev`,
   copies `src/` only, writes `$PUBLIC_KEY_PEM` to `public_key.pem` at start,
   runs `python -m src.mcp.server --host 0.0.0.0 --port $PORT`.
-- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile;
-  `src/CLAUDE.md` is written as its contract reference.
+- **CodeRabbit** (`.coderabbit.yaml`): reviews PRs, assertive profile.

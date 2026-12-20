@@ -53,10 +53,8 @@ def test_stages_are_declared_in_pipeline_order() -> None:
     assert list(ProcessingStage) == [
         ProcessingStage.SYNCED,
         ProcessingStage.AUDIO_DOWNLOADED,
-        ProcessingStage.RAW_TRANSCRIPT,
         ProcessingStage.FORMATTED_TRANSCRIPT,
         ProcessingStage.EMBEDDED,
-        ProcessingStage.ERROR,
     ]
 
 
@@ -68,7 +66,7 @@ def test_episode_number_is_unique_inside_a_podcast_only() -> None:
     }
 
     assert ("podcast_id", "episode_id") in unique_sets
-    assert ("podcast_id", "audio_url") in unique_sets
+    assert ("podcast_id", "guid") in unique_sets
     assert [column.name for column in Episode.__table__.primary_key] == ["uuid"]
 
 

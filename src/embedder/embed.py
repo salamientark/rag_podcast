@@ -148,9 +148,10 @@ def update_episode_processing_stage(
     """
     Update episode database record with EMBEDDED processing stage.
 
+    Also clears the episode's recorded failure, as any successful stage does.
+
     Args:
-        episode_id: Database ID of the episode
-        processing_stage: New processing stage to set
+        uuid: UUID of the episode
 
     Returns:
         bool: True if update successful, False otherwise
@@ -170,6 +171,11 @@ def update_episode_processing_stage(
             target_stage_index = stage_order.index(ProcessingStage.EMBEDDED)
             if current_stage_index < target_stage_index:
                 episode.processing_stage = ProcessingStage.EMBEDDED
+            # The stage succeeded: forget a recorded failure (all three
+            # columns together, as the table's check constraint requires).
+            episode.error_stage = None
+            episode.error_message = None
+            episode.error_at = None
 
             session.commit()
             logger.info(f"Updated episode ID {uuid} with EMBEDDED processing stage")
