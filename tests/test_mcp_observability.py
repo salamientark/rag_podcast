@@ -1,5 +1,6 @@
 """Tests for the error reporting setup of the MCP server."""
 
+import asyncio
 import json
 import logging
 from collections.abc import Iterator
@@ -187,6 +188,95 @@ def test_scrub_event_redacts_a_log_message_built_before_logging() -> None:
 
     assert scrubbed["logentry"] == {"message": observability.REDACTED}
     assert "extra" not in scrubbed
+
+
+def test_scrub_event_redacts_every_exception_of_a_chain() -> None:
+    event = {
+        "exception": {
+            "values": [
+                {"type": "ConnectionError", "value": "db.internal refused"},
+                {"type": "RuntimeError", "value": "query for QUESTION failed"},
+            ]
+        }
+    }
+
+    scrubbed = observability.scrub_event(event, {})
+
+    assert scrubbed["exception"]["values"] == [
+        {"type": "ConnectionError", "value": observability.REDACTED},
+        {"type": "RuntimeError", "value": observability.REDACTED},
+    ]
+
+
+@pytest.mark.parametrize(
+    "exception",
+    [{"values": None}, {}, {"values": ["not a mapping", None]}],
+)
+def test_scrub_event_survives_an_unexpected_exception_shape(exception: dict) -> None:
+    """An error raised in `before_send` makes the SDK drop the event silently."""
+    scrubbed = observability.scrub_event({"level": "error", "exception": exception}, {})
+
+    assert scrubbed["level"] == "error"
+    assert scrubbed.get("exception", {}).get("values", []) == []
+
+
+def test_scrub_event_redacts_a_captured_message_and_drops_tags() -> None:
+    """`capture_message` and `set_tag` carry free text chosen by the caller."""
+    event = {
+        "level": "error",
+        "message": "failed for postgresql://u:p@host/db",
+        "tags": {"question": "QUESTION"},
+    }
+
+    assert observability.scrub_event(event, {}) == {
+        "level": "error",
+        "message": observability.REDACTED,
+    }
+
+
+def test_scrub_event_drops_an_error_logged_by_a_readiness_check() -> None:
+    """A store that is down must not become events at the rate of the probes.
+
+    `/health/ready` is public and a failure is probed again every few
+    seconds: the database layer logs each one at ERROR from the check thread.
+    """
+    record = logging.LogRecord(
+        "database", logging.ERROR, __file__, 1, "connection failed", None, None
+    )
+    record.threadName = f"{observability.READINESS_THREAD_PREFIX}postgres"
+
+    assert observability.scrub_event({"level": "error"}, {"log_record": record}) is None
+
+
+def test_scrub_event_keeps_an_error_logged_from_any_other_thread() -> None:
+    record = logging.LogRecord(
+        "database", logging.ERROR, __file__, 1, "connection failed", None, None
+    )
+    record.threadName = "MainThread"
+
+    assert observability.scrub_event({"level": "error"}, {"log_record": record}) == {
+        "level": "error"
+    }
+
+
+def test_a_store_that_is_down_sends_no_event_through_the_readiness_probe(
+    sentry_envelopes: list,
+) -> None:
+    """End to end with the real SDK: the check logs at ERROR like `get_db_session`."""
+    log = logging.getLogger("tests.sentry_probe.database")
+
+    def check() -> None:
+        log.error(f"Database operational error: {DATABASE_ERROR}")
+        raise ConnectionError(DATABASE_ERROR)
+
+    result = asyncio.run(health.run_checks({"postgres": check}, 1.0))
+    sentry_sdk.flush()
+
+    assert result.checks == {"postgres": "error"}
+    # The SDK still reports how many events it dropped, as a bare count.
+    kinds = {item.type for envelope in sentry_envelopes for item in envelope.items}
+    assert "event" not in kinds
+    assert "PASSWORD-MARKER" not in _sent(sentry_envelopes)
 
 
 def test_scrub_event_drops_what_identifies_the_caller() -> None:

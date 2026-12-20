@@ -68,10 +68,12 @@ Leaves of the import graph (import nothing from `src`): `chunker`, `storage`,
   first use.
 - `GET /health` is unauthenticated (Fly and Docker health checks): liveness
   only. `GET /health/ready` (`health.py`), also unauthenticated, probes
-  Postgres and Qdrant: 200 or 503, result cached 30 s (5 s for a failure), no error text in the
-  answer. Called by the deploy and monitor workflows.
+  Postgres and Qdrant: 200 or 503, result cached 30 s (5 s for a failure), no
+  error text in the answer. Called by the deploy and monitor workflows.
 - `observability.py`: `init_sentry()`, called by `server.py` at start; a no-op
-  without `SENTRY_DSN`.
+  without `SENTRY_DSN`. ERROR log records become Sentry events, except those
+  of the readiness probe. The rules for both files are in their module
+  docstrings.
 - Tools (`src/mcp/tools/`): `list_podcasts`, `ask_podcast`, `list_episodes`,
   `get_episode_info` (returns only `PUBLIC_FIELDS`: no storage path, internal id
   or failure text). Every tool that takes a `podcast`

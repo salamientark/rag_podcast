@@ -14,8 +14,8 @@ from src.mcp import health
 
 @pytest.fixture(autouse=True)
 def _no_check_left_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each test starts with no check thread remembered from another test."""
-    monkeypatch.setattr(health, "_threads", {})
+    """Each test starts with no check remembered as running from another test."""
+    monkeypatch.setattr(health, "_finished", {})
 
 
 def _ok() -> None:
@@ -53,11 +53,21 @@ def test_run_checks_fails_a_check_that_outlasts_the_timeout() -> None:
 def test_run_checks_logs_the_error_and_keeps_it_out_of_the_result(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level("ERROR", logger=health.logger.name):
+    with caplog.at_level("WARNING", logger=health.logger.name):
         result = asyncio.run(health.run_checks({"postgres": _boom}, 1.0))
 
     assert "db.internal" in caplog.text
     assert "db.internal" not in repr(result)
+
+
+def test_a_failed_check_is_logged_below_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ERROR records become Sentry events, and anyone can call the route."""
+    with caplog.at_level("DEBUG", logger=health.logger.name):
+        asyncio.run(health.run_checks({"postgres": _boom}, 1.0))
+
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
 
 
 def test_cached_probe_reuses_a_result_inside_the_ttl() -> None:
@@ -198,12 +208,34 @@ def test_a_hung_check_runs_on_a_daemon_thread_and_blocks_only_itself() -> None:
     assert started[0].name == "readiness-qdrant"
 
 
-def test_a_check_runs_again_once_its_earlier_thread_has_finished() -> None:
+def test_a_check_runs_again_once_its_earlier_run_has_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The thread of a finished check may still be alive when its result lands.
+
+    The result is handed to the event loop before the thread exits, so a
+    probe that follows at once used to find the thread alive and report the
+    check as stuck. The threads here outlive their check on purpose.
+    """
+    release = threading.Event()
+
+    class LingeringThread(threading.Thread):
+        def run(self) -> None:
+            super().run()
+            release.wait(5)
+
+    monkeypatch.setattr(health.threading, "Thread", LingeringThread)
+
     async def scenario() -> health.Readiness:
         await health.run_checks({"postgres": _ok}, 1.0)
         return await health.run_checks({"postgres": _ok}, 1.0)
 
-    assert asyncio.run(scenario()).checks == {"postgres": "ok"}
+    try:
+        result = asyncio.run(scenario())
+    finally:
+        release.set()
+
+    assert result.checks == {"postgres": "ok"}
 
 
 def test_probe_stores_checks_postgres_and_the_configured_qdrant_collection(

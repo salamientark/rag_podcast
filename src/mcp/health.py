@@ -9,10 +9,20 @@ The route is unauthenticated, so its answer names the checks and nothing else
 cached: a caller cannot use it to load the stores.
 
 The checks block, so each runs in a thread of its own. A check that hangs
-past its timeout keeps its thread, and is not started again until that thread
-ends: a hung store costs one thread, is the only check reported in error, and
-never takes a thread from the event loop's default pool. The threads are
-daemons, so a hung check does not hold the process when the machine stops.
+past its timeout keeps its thread, and is not started again until it ends: a
+hung store costs one thread, is the only check reported in error, and never
+takes a thread from the event loop's default pool. The threads are daemons,
+so a hung check does not hold the process when the machine stops.
+
+A failed check is logged at WARNING, not ERROR: ERROR records become Sentry
+events (`observability.py`), and anyone can make this route probe a store
+that is down every few seconds. The alert for a store that is down is the
+monitor workflow. Errors the stores' own code logs from a check thread are
+dropped by `scrub_event`, which knows the threads by `READINESS_THREAD_PREFIX`.
+
+Keep these properties when adding a check: no error text in the answer, the
+cache in front of every check, one daemon thread at most per check, nothing
+logged at ERROR.
 """
 
 import asyncio
@@ -30,6 +40,7 @@ from starlette.responses import JSONResponse
 from src.db import get_db_session
 
 from .config import config, mcp
+from .observability import READINESS_THREAD_PREFIX
 
 READY_PATH = "/health/ready"
 CHECK_TIMEOUT_SECONDS = 5.0
@@ -37,7 +48,6 @@ CACHE_SECONDS = 30.0
 # A failure is retried sooner: the deploy and monitor workflows retry every
 # 15 s and must get a fresh probe, not the failure they just read.
 FAILURE_CACHE_SECONDS = 5.0
-THREAD_NAME_PREFIX = "readiness-"
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
 
@@ -45,9 +55,9 @@ logger = logging.getLogger(__name__)
 
 Check = Callable[[], None]
 
-# The thread that last ran each check, by check name. Read and written from
-# the event loop only.
-_threads: dict[str, threading.Thread] = {}
+# Set when the last run of each check ended, by check name. The thread itself
+# is no evidence: it is still alive when it hands its result to the event loop.
+_finished: dict[str, threading.Event] = {}
 
 
 @dataclass(frozen=True)
@@ -118,6 +128,7 @@ def _start_check(name: str, check: Check) -> asyncio.Future[None]:
     """
     loop = asyncio.get_running_loop()
     future: asyncio.Future[None] = loop.create_future()
+    finished = threading.Event()
 
     def work() -> None:
         error: BaseException | None = None
@@ -125,6 +136,8 @@ def _start_check(name: str, check: Check) -> asyncio.Future[None]:
             check()
         except Exception as e:
             error = e
+        finally:
+            finished.set()
         try:
             loop.call_soon_threadsafe(_settle, future, error)
         except RuntimeError:
@@ -132,9 +145,9 @@ def _start_check(name: str, check: Check) -> asyncio.Future[None]:
             pass
 
     thread = threading.Thread(
-        target=work, name=f"{THREAD_NAME_PREFIX}{name}", daemon=True
+        target=work, name=f"{READINESS_THREAD_PREFIX}{name}", daemon=True
     )
-    _threads[name] = thread
+    _finished[name] = finished
     thread.start()
     return future
 
@@ -145,16 +158,16 @@ async def _run_check(name: str, check: Check, timeout: float) -> str:
     A check whose earlier run is still going is reported in error without
     being started again.
     """
-    earlier = _threads.get(name)
-    if earlier is not None and earlier.is_alive():
-        logger.error(
+    earlier = _finished.get(name)
+    if earlier is not None and not earlier.is_set():
+        logger.warning(
             "Readiness check '%s' is still running from an earlier probe", name
         )
         return STATUS_ERROR
     try:
         await asyncio.wait_for(_start_check(name, check), timeout)
     except Exception:
-        logger.error("Readiness check '%s' failed", name, exc_info=True)
+        logger.warning("Readiness check '%s' failed", name, exc_info=True)
         return STATUS_ERROR
     return STATUS_OK
 

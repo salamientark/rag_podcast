@@ -4,6 +4,23 @@ Tools catch their exceptions and log them (the client only gets a masked
 message, see `mask_error_details` in `config.py`). Sentry's logging
 integration, which is not on by default, turns every ERROR log record into an
 event, so those failures reach someone without anyone reading `fly logs`.
+A tool that swallows an error without logging it is invisible in production.
+
+Rules to keep when changing this file or logging in a tool:
+
+- An event carries the exception type and its stack, nothing else.
+  `DATA_COLLECTION` turns off what the SDK collects by default; extend it
+  when a new SDK version collects something new. `scrub_event` then redacts
+  the text of the exception and of the log message.
+- Log with arguments (`logger.error("... %s", name)`), never an f-string: a
+  message built before the call is redacted whole, since data and wording
+  cannot be told apart, and an f-string that also takes arguments would be
+  sent as written.
+- Tracing is off through `traces_sampler`, not a sample rate: a rate is
+  overridden by a `sentry-trace` header any caller can send, and spans (store
+  hosts, SQL) do not go through `scrub_event`.
+- The readiness probe (`health.py`) sends no event: its route is public and
+  probes a failing store every few seconds.
 """
 
 import logging
@@ -17,8 +34,10 @@ from sentry_sdk.integrations.modules import ModulesIntegration
 
 DEFAULT_ENVIRONMENT = "production"
 REDACTED = "[redacted]"
-# Event fields removed whole: free-form extras, and who called which URL.
-_DROPPED_KEYS = frozenset({"extra", "user", "request"})
+# Event fields removed whole: free-form extras and tags, and who called which URL.
+_DROPPED_KEYS = frozenset({"extra", "tags", "user", "request"})
+# Name prefix of the threads that run the readiness checks (`health.py`).
+READINESS_THREAD_PREFIX = "readiness-"
 
 # What an event may carry besides the exception and its stack. The SDK
 # collects all of this by default; here it would be the questions asked, the
@@ -46,7 +65,31 @@ def _never_trace(sampling_context: Mapping[str, Any]) -> float:
     return 0.0
 
 
-def scrub_event(event: Mapping[str, Any], hint: Mapping[str, Any]) -> dict[str, Any]:
+def _from_readiness_check(hint: Mapping[str, Any]) -> bool:
+    """Tell whether the event is an error logged from a readiness check thread."""
+    record = hint.get("log_record")
+    thread_name = getattr(record, "threadName", None)
+    return isinstance(thread_name, str) and thread_name.startswith(
+        READINESS_THREAD_PREFIX
+    )
+
+
+def _scrub_exception(exception: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy the exception chain of an event with the text of each one redacted."""
+    values = exception.get("values") or []
+    return {
+        **exception,
+        "values": [
+            {**value, "value": REDACTED}
+            for value in values
+            if isinstance(value, Mapping)
+        ],
+    }
+
+
+def scrub_event(
+    event: Mapping[str, Any], hint: Mapping[str, Any]
+) -> dict[str, Any] | None:
     """Remove from an event the text an error was raised or logged with.
 
     Database and provider errors quote hosts, connection URLs, SQL and
@@ -56,23 +99,23 @@ def scrub_event(event: Mapping[str, Any], hint: Mapping[str, Any]) -> dict[str, 
 
     Args:
         event: The event Sentry is about to send.
-        hint: Unused; part of the `before_send` signature.
+        hint: What the event was built from; holds the log record, if any.
 
     Returns:
-        A copy of the event without exception text, log arguments, extras,
-        user or request.
+        A copy of the event without exception text, log arguments, message,
+        extras, tags, user or request. None, which drops the event, for an
+        error logged by a readiness check.
     """
+    if _from_readiness_check(hint):
+        return None
     scrubbed = {key: value for key, value in event.items() if key not in _DROPPED_KEYS}
     exception = event.get("exception")
-    if exception:
-        scrubbed["exception"] = {
-            **exception,
-            "values": [
-                {**value, "value": REDACTED} for value in exception.get("values", [])
-            ],
-        }
+    if isinstance(exception, Mapping) and exception:
+        scrubbed["exception"] = _scrub_exception(exception)
+    if event.get("message"):
+        scrubbed["message"] = REDACTED
     logentry = event.get("logentry")
-    if logentry:
+    if isinstance(logentry, Mapping) and logentry:
         # Without arguments the message was built before the call (an
         # f-string): data and wording cannot be told apart.
         has_template = bool(logentry.get("params"))
