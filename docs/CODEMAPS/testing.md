@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-08 | Files scanned: 21 (tests/*.py, no __init__), coverage re-run | Token estimate: ~2000 -->
+<!-- Generated: 2026-12-08 | Files scanned: 29 (tests/*.py, no __init__), coverage re-run | Token estimate: ~2000 -->
 
 # Testing
 
@@ -42,6 +42,8 @@ One file per subject in `tests/`, flat.
 | `test_ingestion_cli.py`         | `python -m src.ingestion`: the podcast is refreshed from the channel, not under `--dry-run` |
 | `test_gemini_client.py`         | Gemini client timeout, retry options and retried statuses (no 504), missing key, transcription uses the factory |
 | `test_local_storage.py`         | `storage/local.py` in a temporary directory                               |
+| `test_mcp_health.py`            | `/health/ready`: check outcomes, timeout, cache, no error text in the answer, failures logged below ERROR |
+| `test_mcp_observability.py`     | `init_sentry`: off without a DSN; with the real SDK, a logged error becomes one event without the question or the error text, a failing readiness check sends none; `scrub_event` |
 | `test_mcp_tools.py`             | The four MCP tools, key loading, service singleton, `/health`             |
 | `test_model_config.py`          | `model_config.py`: env override and defaults                              |
 | `test_naming.py`                | File names and slugs built from titles                                    |
