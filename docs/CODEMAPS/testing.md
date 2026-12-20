@@ -55,6 +55,7 @@ One file per subject in `tests/`, flat.
 | `test_query_service.py`         | `query/service.py` end to end on an in-memory Qdrant                      |
 | `test_retry_config.py`          | `retry_config.py`: default, blank, invalid, range; a bad value stops every client factory; SDK attempt semantics at 1 and N attempts, Gemini 504 not retried |
 | `test_schema_baseline.py`       | Baseline migration compared with the models (Alembic diff on SQLite, Postgres DDL offline), refusal of a database holding the old tables; constraints, UTC dates, stored stage values |
+| `test_sync_env.py`              | `sync_env.sh` run in a temporary directory against a fake `bw` on `PATH`: options, substitution, quoting, backup, failures; skipped without `bash`, `jq` or `base64` |
 | `test_stage_failures.py`        | What download, transcription and embedding write on success and on failure, stores stubbed; every stage writer clears a recorded failure |
 | `test_transcript_paths.py`      | Local path vs bucket URL resolution                                       |
 | `test_transcript_turns.py`      | `query/transcript_turns.py`: transcript parsing into turns, chunk splitting, fragment location |
